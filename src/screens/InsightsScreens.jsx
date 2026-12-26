@@ -1,0 +1,469 @@
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+import { Bell, LogOut } from 'lucide-react';
+import {
+  AiOrb,
+  BackButton,
+  CubeWatermark,
+  AnimatedNumber,
+  ToggleSwitch,
+  staggerContainer,
+  fadeUpItem,
+} from '../components/ui';
+import { WEEKLY_BARS } from '../data/mockData';
+
+const CONFETTI = [
+  { tx: '-75px', ty: '-40px', rot: '140deg', color: '#EE5E14' },
+  { tx: '72px', ty: '-36px', rot: '-120deg', color: '#FF9F5A' },
+  { tx: '-50px', ty: '-68px', rot: '200deg', color: '#F5A623' },
+  { tx: '54px', ty: '-64px', rot: '-180deg', color: '#0D9668' },
+  { tx: '-88px', ty: '8px', rot: '90deg', color: '#FBB484' },
+  { tx: '88px', ty: '12px', rot: '-90deg', color: '#8B5CF6' },
+];
+
+export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
+  return (
+    <div className="screen" style={{ background: 'linear-gradient(180deg, #FFE8D7 0%, #FFF8F3 45%, #FFF4ED 100%)', padding: '28px 18px 26px' }}>
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="show"
+        style={{ display: 'flex', flexDirection: 'column', gap: 14, position: 'relative' }}
+      >
+        <motion.div variants={fadeUpItem} style={{ textAlign: 'center', position: 'relative', paddingTop: 6 }}>
+          {/* Celebratory confetti */}
+          <div style={{ position: 'absolute', left: '50%', top: 44, pointerEvents: 'none' }}>
+            {CONFETTI.map((c, idx) => (
+              <span
+                key={idx}
+                className="confetti-piece"
+                style={{
+                  '--tx': c.tx,
+                  '--ty': c.ty,
+                  '--rot': c.rot,
+                  background: c.color,
+                  animationDelay: `${idx * 0.05}s`,
+                }}
+              />
+            ))}
+          </div>
+
+          <AiOrb size="sm" />
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.1em', color: 'var(--orange-500)', marginTop: 10 }}>
+            RINGKASAN SESI BELAJAR
+          </div>
+          <h1 style={{ margin: '4px 0 0', fontSize: 22, fontWeight: 800 }}>Kerja bagus, {profile.name}!</h1>
+        </motion.div>
+
+        <motion.div variants={fadeUpItem} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            <div className="card-soft" style={{ textAlign: 'center', padding: '12px 6px' }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>Durasi</div>
+              <div style={{ fontSize: 14.5, fontWeight: 800, marginTop: 3 }}>
+                <AnimatedNumber value={25} suffix=" mnt" />
+              </div>
+            </div>
+            <div className="card-soft" style={{ textAlign: 'center', padding: '12px 6px' }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>Evaluasi</div>
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--orange-500)', marginTop: 3 }}>
+                <AnimatedNumber value={score} suffix="%" />
+              </div>
+            </div>
+            <div className="card-soft" style={{ textAlign: 'center', padding: '12px 6px' }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>Poin XP</div>
+              <div style={{ fontSize: 14.5, fontWeight: 800, marginTop: 3 }}>
+                <AnimatedNumber value={35} prefix="+" suffix=" XP" />
+              </div>
+            </div>
+          </div>
+
+          <div className="card-soft">
+            <div style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--orange-500)', letterSpacing: '0.06em', marginBottom: 3 }}>
+              MATERI YANG DIPELAJARI
+            </div>
+            <div style={{ fontSize: 12.5, fontWeight: 800 }}>Matematika — Persamaan Linear 1 Variabel</div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 7 }}>Pencapaian Sesi Ini</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <span className="tag-pill peach" style={{ flex: 1, justifyContent: 'center', padding: '8px 10px' }}>
+                Streak 6 Hari
+              </span>
+              <span className="tag-pill peach" style={{ flex: 1, justifyContent: 'center', padding: '8px 10px' }}>
+                Pemecah Mandiri
+              </span>
+            </div>
+          </div>
+
+          <div className="card-soft">
+            <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 4 }}>Rekomendasi Berikutnya dari AI</div>
+            <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
+              {score >= 80
+                ? `Konsep aljabarmu sudah kuat (${score}%). Besok sore lanjutkan sesi fokus 20 menit untuk Fisika (Hukum II Newton) agar progres semua mapel rata.`
+                : `Pemahamanmu saat ini ${score}%. Coba ulangi 2 soal latihan Persamaan Linear bareng AI Tutor supaya makin mantap sebelum pindah ke Fisika.`}
+            </div>
+          </div>
+
+          <button type="button" className="btn-primary" onClick={() => onNavigate('progress')}>
+            Simpan &amp; Lihat Progres Belajar
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ink)', padding: '6px 0' }}
+          >
+            Kembali ke Beranda
+          </button>
+        </motion.div>
+      </motion.div>
+    </div>
+  );
+}
+
+export function ProgressScreen() {
+  const [hovered, setHovered] = useState('Kam');
+  const activeBar = WEEKLY_BARS.find((b) => b.day === hovered) || WEEKLY_BARS[3];
+
+  const subjects = [
+    { name: 'Matematika', pct: 78 },
+    { name: 'Fisika', pct: 45 },
+  ];
+
+  return (
+    <div className="screen">
+      <div className="hero-header compact" style={{ paddingBottom: 38 }}>
+        <CubeWatermark size={66} style={{ top: -8, right: -8, opacity: 0.18 }} />
+        <div style={{ position: 'relative', zIndex: 2 }}>
+          <h1 className="hero-title">Progresmu</h1>
+          <p className="hero-subtitle">Catatan belajar 7 hari terakhir</p>
+        </div>
+      </div>
+
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="show"
+        className="screen-body overlap-header with-nav"
+      >
+        {/* Animated 7-day bar chart */}
+        <motion.div variants={fadeUpItem} className="card" style={{ padding: '16px 14px 14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>
+              Durasi fokus: <strong style={{ color: 'var(--orange-500)' }}>{activeBar.day} ({activeBar.minutes} mnt)</strong>
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', alignItems: 'end', height: 128, gap: 8, paddingTop: 10 }}>
+            {WEEKLY_BARS.map((b, i) => {
+              const isSelected = hovered === b.day;
+              return (
+                <button
+                  key={b.day}
+                  type="button"
+                  onClick={() => setHovered(b.day)}
+                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 7 }}
+                >
+                  <motion.div
+                    initial={{ height: 0 }}
+                    animate={{ height: `${b.value}%` }}
+                    transition={{ type: 'spring', stiffness: 220, damping: 22, delay: i * 0.06 }}
+                    style={{
+                      width: 14,
+                      borderRadius: 99,
+                      background: isSelected
+                        ? 'linear-gradient(180deg, #FF7A2F, #D84E09)'
+                        : 'linear-gradient(180deg, #F58442, #EE5E14)',
+                      opacity: isSelected ? 1 : 0.78,
+                      boxShadow: isSelected ? '0 4px 12px rgba(238, 94, 20, 0.35)' : 'none',
+                    }}
+                  />
+                  <span style={{ fontSize: 10.5, fontWeight: isSelected ? 800 : 600, color: isSelected ? 'var(--orange-500)' : 'var(--muted)' }}>
+                    {b.day}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </motion.div>
+
+        {subjects.map((sub) => (
+          <motion.div key={sub.name} variants={fadeUpItem} className="card">
+            <div className="card-title-row" style={{ marginBottom: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 800 }}>{sub.name}</span>
+              <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ink)' }}>{sub.pct}%</span>
+            </div>
+            <div style={{ height: 8, borderRadius: 99, background: '#FFE7D4', overflow: 'hidden' }}>
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${sub.pct}%` }}
+                transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
+                style={{
+                  height: '100%',
+                  borderRadius: 99,
+                  background: 'linear-gradient(90deg, #FF7A2F, #E1560C)',
+                }}
+              />
+            </div>
+          </motion.div>
+        ))}
+
+        <motion.div variants={fadeUpItem} className="card">
+          <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>Saran AI</div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
+            Coba sesi pendek 20 menit untuk Fisika supaya pemahaman Hukum II Newton makin seimbang.
+          </div>
+        </motion.div>
+
+        <motion.div variants={fadeUpItem} className="card">
+          <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Riwayat belajar</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5 }}>
+            <div style={{ fontWeight: 800, color: 'var(--orange-600)' }}>Hari ini • 1 sesi, 25 menit (Matematika 90%)</div>
+            <div style={{ color: 'var(--muted)' }}>Kemarin • 2 sesi, 50 menit (Matematika &amp; Biologi)</div>
+            <div style={{ color: 'var(--muted)' }}>12 Des • 1 sesi, 25 menit (Fisika Dasar)</div>
+          </div>
+        </motion.div>
+      </motion.div>
+    </div>
+  );
+}
+
+export function NotificationsScreen({ notifications, onMarkAllRead, onReadOne, onNavigate, onBack, onToast }) {
+  const allRead = notifications.every((n) => !n.unread);
+
+  return (
+    <div className="screen">
+      <div className="hero-header compact" style={{ paddingBottom: 38 }}>
+        <CubeWatermark size={66} style={{ top: -8, right: -8, opacity: 0.18 }} />
+        <div style={{ position: 'relative', zIndex: 2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <BackButton onClick={() => onBack('dashboard')} />
+            {!allRead && (
+              <button
+                type="button"
+                onClick={() => {
+                  onMarkAllRead();
+                  onToast('Semua notifikasi ditandai dibaca');
+                }}
+                className="pill-btn"
+                style={{ background: '#fff', color: 'var(--ink)', border: 0 }}
+              >
+                Tandai dibaca
+              </button>
+            )}
+          </div>
+          <h1 className="hero-title">Notifikasi</h1>
+          <p className="hero-subtitle">Pengingat dan kabar tugasmu</p>
+        </div>
+      </div>
+
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="show"
+        className="screen-body overlap-header with-nav"
+      >
+        {allRead && (
+          <motion.div
+            variants={fadeUpItem}
+            className="card"
+            style={{ textAlign: 'center', padding: '22px 18px', border: '1px solid rgba(238, 94, 20, 0.18)' }}
+          >
+            <div
+              style={{
+                width: 46,
+                height: 46,
+                borderRadius: 15,
+                background: 'var(--orange-100)',
+                color: 'var(--orange-500)',
+                display: 'grid',
+                placeItems: 'center',
+                margin: '0 auto 10px',
+              }}
+            >
+              <Bell size={20} />
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)', marginBottom: 4 }}>
+              Semua Sudah Terbaca!
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.45 }}>
+              Tidak ada pengingat tugas baru yang belum dibaca.
+            </div>
+          </motion.div>
+        )}
+
+        {notifications.map((n) => (
+          <motion.button
+            key={n.id}
+            variants={fadeUpItem}
+            whileTap={{ scale: 0.985 }}
+            onClick={() => {
+              onReadOne?.(n.id);
+              onNavigate(n.target);
+            }}
+            className="card"
+            style={{ display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left', opacity: n.unread ? 1 : 0.72 }}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                marginTop: 5,
+                flexShrink: 0,
+                background: n.unread ? 'var(--orange-500)' : '#D5CDC6',
+              }}
+            />
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>{n.title}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{n.desc}</div>
+            </div>
+          </motion.button>
+        ))}
+      </motion.div>
+    </div>
+  );
+}
+
+export function ProfileScreen({ profile, onNavigate, onBack, onConfirm, onToast }) {
+  const [toggles, setToggles] = useState({
+    deadline: true,
+    afternoon: true,
+    weekly: true,
+  });
+
+  return (
+    <div className="screen">
+      <div className="hero-header compact" style={{ paddingBottom: 38 }}>
+        <CubeWatermark size={66} style={{ top: -8, right: -8, opacity: 0.18 }} />
+        <div style={{ position: 'relative', zIndex: 2 }}>
+          <div style={{ marginBottom: 12 }}>
+            <BackButton onClick={() => onBack('dashboard')} />
+          </div>
+          <div className="hero-eyebrow">AKUN PELAJAR</div>
+          <h1 className="hero-title">Profil &amp; Pengaturan</h1>
+          <p className="hero-subtitle">Kelola identitas dan preferensi belajarmu</p>
+        </div>
+      </div>
+
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="show"
+        className="screen-body overlap-header with-nav"
+      >
+        <motion.div variants={fadeUpItem} className="card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 15,
+                background: 'var(--grad-header)',
+                color: '#fff',
+                display: 'grid',
+                placeItems: 'center',
+                fontSize: 18,
+                fontWeight: 800,
+                flexShrink: 0,
+              }}
+            >
+              {profile.name.charAt(0).toUpperCase()}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 800 }}>{profile.name}</div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-secondary)' }}>{profile.grade}</div>
+              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>rezqa.student@gmail.com</div>
+            </div>
+            <button
+              type="button"
+              className="pill-btn peach"
+              onClick={() => onNavigate('onboarding', { params: { from: 'profile' } })}
+            >
+              Edit Profil
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            {[
+              { val: '6 Hari', lbl: 'Streak' },
+              { val: '235 XP', lbl: 'Poin Belajar' },
+              { val: '3 Mapel', lbl: 'Prioritas' },
+            ].map((st) => (
+              <div key={st.lbl} className="card-soft" style={{ textAlign: 'center', padding: '10px 6px' }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>{st.val}</div>
+                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>{st.lbl}</div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+
+        <motion.div variants={fadeUpItem} className="card">
+          <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 6 }}>Preferensi &amp; Notifikasi</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink)' }}>Target Fokus Harian: 45 Menit</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--orange-500)', marginBottom: 12 }}>
+            Gaya AI: Bertahap (Sokratik)
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {[
+              { key: 'deadline', label: 'Pengingat Deadline Tugas' },
+              { key: 'afternoon', label: 'Jadwal Belajar Sore (16.00)' },
+              { key: 'weekly', label: 'Saran Materi Mingguan AI' },
+            ].map((item) => (
+              <div
+                key={item.key}
+                className="card-soft"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 13px' }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)' }}>{item.label}</span>
+                <ToggleSwitch
+                  checked={toggles[item.key]}
+                  onChange={(val) => setToggles({ ...toggles, [item.key]: val })}
+                  label={item.label}
+                />
+              </div>
+            ))}
+          </div>
+        </motion.div>
+
+        <motion.div variants={fadeUpItem} className="card">
+          <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 3 }}>Pengaturan Akun</div>
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 12 }}>
+            Google Sign-In Terhubung • Sinkronisasi Aktif
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onConfirm({
+                title: 'Keluar dari akun?',
+                message: 'Kamu perlu masuk lagi untuk melanjutkan progres belajarmu.',
+                confirmLabel: 'Keluar',
+                danger: true,
+                onConfirm: () => {
+                  onToast('Berhasil keluar dari akun');
+                  onNavigate('login', { reset: true });
+                },
+              })
+            }
+            style={{
+              width: '100%',
+              height: 44,
+              borderRadius: 99,
+              background: 'var(--danger-bg)',
+              color: 'var(--danger)',
+              fontSize: 13,
+              fontWeight: 800,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
+          >
+            <LogOut size={15} />
+            Keluar dari Akun
+          </button>
+        </motion.div>
+      </motion.div>
+    </div>
+  );
+}

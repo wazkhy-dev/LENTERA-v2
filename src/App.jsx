@@ -1,16 +1,18 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
 import { SCREEN_LIST, INITIAL_SCHEDULES, INITIAL_NOTIFICATIONS } from './data/mockData';
-import { BottomNav, QuickActionSheet, SparkleIcon } from './components/ui';
+import { BottomNav, QuickActionSheet, SparkleIcon, ConfirmDialog } from './components/ui';
 import { LoginScreen, OnboardingScreen } from './screens/AuthOnboarding';
 import { DashboardScreen, CalendarScreen, ReminderScreen } from './screens/CoreScreens';
 import { AiHomeScreen, AiChatScreen, UploadTaskScreen } from './screens/AiScreens';
 import { AnalysisScreen, GuidedLearningScreen, FocusModeScreen, EvaluationScreen } from './screens/LearningScreens';
 import { SessionSummaryScreen, ProgressScreen, NotificationsScreen, ProfileScreen } from './screens/InsightsScreens';
 
+// Screens that show the bottom tab bar
 const NAV_SCREENS = new Set(['dashboard', 'calendar', 'ai-home', 'chat', 'progress', 'notifications', 'profile']);
 
+// Which tab is highlighted for each screen
 const NAV_ACTIVE_MAP = {
   dashboard: 'dashboard',
   calendar: 'calendar',
@@ -21,13 +23,25 @@ const NAV_ACTIVE_MAP = {
   profile: 'dashboard',
 };
 
+// Root screens: navigating here clears the back history
+const ROOT_SCREENS = new Set(['login', 'dashboard', 'calendar', 'ai-home', 'progress']);
+
 const GROUPS = ['Onboarding', 'Utama', 'AI & Tugas', 'Belajar', 'Progres & Akun'];
 
+const screenIndex = (id) => SCREEN_LIST.findIndex((s) => s.id === id);
+
 export default function App() {
-  const [screen, setScreen] = useState('login');
+  // Navigation history stack: [{ id, params }]
+  const [stack, setStack] = useState([{ id: 'login', params: {} }]);
   const [direction, setDirection] = useState(1);
   const [fabOpen, setFabOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const toastTimer = useRef(null);
+
+  const current = stack[stack.length - 1];
+  const screen = current.id;
+  const params = current.params || {};
 
   const [profile, setProfile] = useState({
     name: 'Rezqa',
@@ -39,20 +53,61 @@ export default function App() {
 
   const [schedules, setSchedules] = useState(INITIAL_SCHEDULES);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [lastScore, setLastScore] = useState(90);
 
   const showToast = useCallback((message) => {
     setToast(message);
-    window.clearTimeout(window.__lenteraToastTimer);
-    window.__lenteraToastTimer = window.setTimeout(() => setToast(null), 2400);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2400);
   }, []);
 
-  const navigate = useCallback((target) => {
-    const fromIdx = SCREEN_LIST.findIndex((s) => s.id === screen);
-    const toIdx = SCREEN_LIST.findIndex((s) => s.id === target);
-    setDirection(toIdx >= fromIdx ? 1 : -1);
-    setScreen(target);
-    setFabOpen(false);
-  }, [screen]);
+  /**
+   * navigate(target, { params, replace, reset })
+   * - default: push onto history (back returns here)
+   * - replace: swap current screen (back skips it)
+   * - reset / root screens: start a fresh history
+   */
+  const navigate = useCallback(
+    (target, opts = {}) => {
+      setFabOpen(false);
+      if (target === screen && !opts.params) return;
+      const entry = { id: target, params: opts.params || {} };
+      const isRoot = opts.reset || ROOT_SCREENS.has(target);
+      setDirection(isRoot && screenIndex(target) < screenIndex(screen) ? -1 : 1);
+      setStack((prev) => {
+        if (isRoot) return [entry];
+        if (opts.replace) return [...prev.slice(0, -1), entry];
+        return [...prev, entry];
+      });
+      // Keep the browser / Android back button in sync
+      window.history.pushState({ lentera: true }, '');
+    },
+    [screen]
+  );
+
+  // Browser / hardware back button pops our history
+  useEffect(() => {
+    const onPop = () => {
+      setFabOpen(false);
+      setDialog(null);
+      setDirection(-1);
+      setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const goBack = useCallback(
+    (fallback = 'dashboard') => {
+      if (stack.length > 1) {
+        window.history.back();
+      } else {
+        setDirection(-1);
+        navigate(typeof fallback === 'string' ? fallback : 'dashboard');
+      }
+    },
+    [stack.length, navigate]
+  );
 
   const handleAddSchedule = useCallback((item) => {
     setSchedules((prev) => [item, ...prev]);
@@ -62,60 +117,68 @@ export default function App() {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
   }, []);
 
+  const handleReadOne = useCallback((id) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
+  }, []);
+
   const unreadCount = notifications.filter((n) => n.unread).length;
+
+  const common = {
+    onNavigate: navigate,
+    onBack: goBack,
+    onToast: showToast,
+    onConfirm: setDialog,
+    params,
+  };
 
   const renderScreen = () => {
     switch (screen) {
       case 'login':
-        return <LoginScreen onNavigate={navigate} onToast={showToast} />;
+        return <LoginScreen {...common} />;
       case 'onboarding':
-        return <OnboardingScreen profile={profile} setProfile={setProfile} onNavigate={navigate} onToast={showToast} />;
+        return <OnboardingScreen {...common} profile={profile} setProfile={setProfile} />;
       case 'dashboard':
-        return <DashboardScreen profile={profile} unreadCount={unreadCount} onNavigate={navigate} />;
+        return <DashboardScreen {...common} profile={profile} unreadCount={unreadCount} />;
       case 'calendar':
-        return <CalendarScreen schedules={schedules} onNavigate={navigate} />;
+        return <CalendarScreen {...common} schedules={schedules} />;
       case 'reminder':
-        return <ReminderScreen onNavigate={navigate} onAddSchedule={handleAddSchedule} onToast={showToast} />;
+        return <ReminderScreen {...common} onAddSchedule={handleAddSchedule} />;
       case 'ai-home':
-        return <AiHomeScreen profile={profile} onNavigate={navigate} onToast={showToast} />;
+        return <AiHomeScreen {...common} profile={profile} />;
       case 'chat':
-        return <AiChatScreen onNavigate={navigate} />;
+        return <AiChatScreen {...common} />;
       case 'upload':
-        return <UploadTaskScreen onNavigate={navigate} onToast={showToast} />;
+        return <UploadTaskScreen {...common} />;
       case 'analysis':
-        return <AnalysisScreen onNavigate={navigate} />;
+        return <AnalysisScreen {...common} />;
       case 'guided':
-        return <GuidedLearningScreen onNavigate={navigate} />;
+        return <GuidedLearningScreen {...common} />;
       case 'focus':
-        return <FocusModeScreen onNavigate={navigate} />;
+        return <FocusModeScreen {...common} />;
       case 'evaluation':
-        return <EvaluationScreen onNavigate={navigate} />;
+        return <EvaluationScreen {...common} onFinish={setLastScore} />;
       case 'summary':
-        return <SessionSummaryScreen profile={profile} onNavigate={navigate} />;
+        return <SessionSummaryScreen {...common} profile={profile} score={lastScore} />;
       case 'progress':
-        return <ProgressScreen />;
+        return <ProgressScreen {...common} />;
       case 'notifications':
         return (
           <NotificationsScreen
+            {...common}
             notifications={notifications}
             onMarkAllRead={handleMarkAllRead}
-            onNavigate={navigate}
-            onToast={showToast}
+            onReadOne={handleReadOne}
           />
         );
       case 'profile':
-        return <ProfileScreen profile={profile} onNavigate={navigate} onToast={showToast} />;
+        return <ProfileScreen {...common} profile={profile} />;
       default:
-        return <DashboardScreen profile={profile} unreadCount={unreadCount} onNavigate={navigate} />;
+        return <DashboardScreen {...common} profile={profile} unreadCount={unreadCount} />;
     }
   };
 
   const slideVariants = {
-    initial: (dir) => ({
-      opacity: 0,
-      x: dir * 28,
-      scale: 0.99,
-    }),
+    initial: (dir) => ({ opacity: 0, x: dir * 28, scale: 0.99 }),
     animate: {
       opacity: 1,
       x: 0,
@@ -133,7 +196,6 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="stage">
-        {/* Desktop preview badge (auto-hidden on mobile) */}
         <div className="desktop-brand-badge">
           <div className="desktop-brand-dot">
             <SparkleIcon size={18} />
@@ -144,7 +206,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Desktop quick screen switcher rail */}
         <aside className="desktop-navigator" aria-label="Daftar 16 layar mobile">
           {GROUPS.map((group) => (
             <React.Fragment key={group}>
@@ -164,12 +225,11 @@ export default function App() {
           ))}
         </aside>
 
-        {/* Mobile Device Viewport (390x844 on desktop, full-bleed on mobile) */}
         <main className="phone-frame">
           <div className="screen-host">
             <AnimatePresence mode="wait" custom={direction}>
               <motion.div
-                key={screen}
+                key={`${screen}-${stack.length}`}
                 custom={direction}
                 variants={slideVariants}
                 initial="initial"
@@ -181,7 +241,6 @@ export default function App() {
               </motion.div>
             </AnimatePresence>
 
-            {/* Toast Notification */}
             <AnimatePresence>
               {toast && (
                 <motion.div
@@ -198,7 +257,6 @@ export default function App() {
               )}
             </AnimatePresence>
 
-            {/* Persistent Bottom Navigation */}
             {NAV_SCREENS.has(screen) && (
               <BottomNav
                 active={NAV_ACTIVE_MAP[screen] || 'dashboard'}
@@ -207,12 +265,9 @@ export default function App() {
               />
             )}
 
-            {/* Quick Action Bottom Sheet for Center FAB */}
-            <QuickActionSheet
-              open={fabOpen}
-              onClose={() => setFabOpen(false)}
-              onNavigate={navigate}
-            />
+            <QuickActionSheet open={fabOpen} onClose={() => setFabOpen(false)} onNavigate={navigate} />
+
+            <ConfirmDialog dialog={dialog} onClose={() => setDialog(null)} />
           </div>
         </main>
       </div>
