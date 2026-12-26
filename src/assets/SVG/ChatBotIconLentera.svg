@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 132.59 132.59">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke: #f2f2f2;
+        stroke-miterlimit: 10;
+      }
+
+      .cls-2 {
+        fill: url(#radial-gradient);
+      }
+
+      .cls-2, .cls-3 {
+        stroke-width: 0px;
+      }
+
+      .cls-3 {
+        fill: #f2f2f2;
+      }
+    </style>
+    <radialGradient id="radial-gradient" cx="65.36" cy="56.43" fx="65.36" fy="42.71" r="93.44" gradientUnits="userSpaceOnUse">
+      <stop offset=".13" stop-color="#d36135"/>
+      <stop offset=".42" stop-color="#d36236"/>
+      <stop offset=".52" stop-color="#d4673d"/>
+      <stop offset=".6" stop-color="#d77149"/>
+      <stop offset=".66" stop-color="#db7e5a"/>
+      <stop offset=".71" stop-color="#df8f70"/>
+      <stop offset=".76" stop-color="#e5a48b"/>
+      <stop offset=".8" stop-color="#ecbeac"/>
+      <stop offset=".84" stop-color="#f5dbd1"/>
+      <stop offset=".87" stop-color="#fdfbfa"/>
+      <stop offset=".88" stop-color="#fff"/>
+    </radialGradient>
+  </defs>
+  <g id="Layer_1-2" data-name="Layer 1">
+    <g>
+      <g>
+        <circle class="cls-2" cx="66.3" cy="66.3" r="65.8"/>
+        <path class="cls-3" d="m66.3,1c36,0,65.3,29.29,65.3,65.3s-29.29,65.3-65.3,65.3S1,102.3,1,66.3,30.29,1,66.3,1m0-1C29.68,0,0,29.68,0,66.3s29.68,66.3,66.3,66.3,66.3-29.68,66.3-66.3S102.91,0,66.3,0h0Z"/>
+      </g>
+      <path class="cls-1" d="m33.62,67.56c2.59-.18,14.36-1.26,23.52-11.21,7.93-8.62,8.96-18.51,9.16-21.47.09,2.98.74,12.41,7.89,20.84,9.37,11.06,22.58,11.76,24.79,11.84-2.36,0-13.4.25-22.58,9-9.89,9.43-10.1,21.58-10.1,23.68.12-2.42.37-12.8-7.26-21.79-9.61-11.33-23.67-10.97-25.42-10.89Z"/>
+    </g>
+  </g>
+</svg>
