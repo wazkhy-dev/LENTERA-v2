@@ -1,28 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
-import { LenteraProvider } from './context/LenteraContext.jsx';
+import { LenteraProvider, useLentera } from './context/LenteraContext.jsx';
+import { SplashLoader } from './components/LoadingUI.jsx';
 import DesktopApp from './desktop/DesktopApp.jsx';
 import MobileApp from './MobileApp.jsx';
 
 const MOBILE_BREAKPOINT = 768;
 
-export default function App() {
-  const [isNarrow, setIsNarrow] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false
-  );
-  const [manualMode, setManualMode] = useState(null);
+function AppStage({ activeMode, setManualMode }) {
+  const { authReady } = useLentera();
+  const [minSplashElapsed, setMinSplashElapsed] = useState(false);
 
   useEffect(() => {
-    const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
-    const onChange = (e) => setIsNarrow(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const t = setTimeout(() => setMinSplashElapsed(true), 1350);
+    return () => clearTimeout(t);
   }, []);
 
-  const activeMode = manualMode ?? (isNarrow ? 'mobile' : 'desktop');
+  const showSplash = !minSplashElapsed || !authReady;
 
   return (
-    <LenteraProvider>
+    <>
+      <SplashLoader visible={showSplash} />
+
       {activeMode === 'mobile' ? <MobileApp /> : <DesktopApp />}
 
       <div className="view-switcher" role="group" aria-label="Pilih tampilan">
@@ -43,6 +42,28 @@ export default function App() {
           Mobile
         </button>
       </div>
+    </>
+  );
+}
+
+export default function App() {
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false
+  );
+  const [manualMode, setManualMode] = useState(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+    const onChange = (e) => setIsNarrow(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const activeMode = manualMode ?? (isNarrow ? 'mobile' : 'desktop');
+
+  return (
+    <LenteraProvider>
+      <AppStage activeMode={activeMode} setManualMode={setManualMode} />
     </LenteraProvider>
   );
 }

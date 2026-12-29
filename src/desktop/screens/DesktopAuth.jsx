@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, CheckSquare, Check, Database } from 'lucide-react';
-import { CubeWatermark, GoogleLogo, SparkleIcon, staggerContainer, fadeUpItem } from '../../components/ui';
+import { CubeWatermark, GoogleLogo, SparkleIcon, LenteraLogo, staggerContainer, fadeUpItem } from '../../components/ui';
 import { useLentera } from '../../context/LenteraContext';
+import { EDUCATION_LEVELS, GRADES_BY_LEVEL } from '../../data/mockData';
 
 export function DesktopLogin({ onNavigate, onToast }) {
   const { isSupabaseConfigured, login, register, loginWithGoogle, resetPassword } = useLentera();
@@ -76,21 +77,23 @@ export function DesktopLogin({ onNavigate, onToast }) {
         <CubeWatermark size={74} className="d-cube-float" style={{ bottom: 28, right: 44, opacity: 0.22 }} />
 
         <motion.div variants={staggerContainer} initial="hidden" animate="show" style={{ maxWidth: 480, position: 'relative', zIndex: 2 }}>
-          <motion.span
+          <motion.div
             variants={fadeUpItem}
             style={{
-              display: 'inline-block',
-              padding: '6px 14px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 11,
+              padding: '6px 16px 6px 6px',
               borderRadius: 999,
-              background: 'rgba(255,255,255,0.2)',
-              fontSize: 11,
-              fontWeight: 800,
-              letterSpacing: '0.1em',
-              marginBottom: 18,
+              background: 'rgba(255, 255, 255, 0.2)',
+              backdropFilter: 'blur(8px)',
+              border: '1px solid rgba(255, 255, 255, 0.28)',
+              marginBottom: 20,
             }}
           >
-            LENTERA AI
-          </motion.span>
+            <LenteraLogo size={34} variant="elevated" style={{ borderRadius: '50%' }} />
+            <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em' }}>LENTERA AI</span>
+          </motion.div>
 
           <motion.h1 variants={fadeUpItem} style={{ margin: 0, fontSize: 44, fontWeight: 800, lineHeight: 1.12, letterSpacing: '-0.03em' }}>
             Halo, selamat
@@ -174,6 +177,18 @@ export function DesktopLogin({ onNavigate, onToast }) {
           className="d-card"
           style={{ width: '100%', maxWidth: 440, padding: '34px 32px', borderRadius: 26 }}
         >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <LenteraLogo size={44} variant="soft" />
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.1em', color: 'var(--d-primary)' }}>
+                LENTERA
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--d-muted)', fontWeight: 600 }}>
+                AI Learning Companion
+              </div>
+            </div>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--d-ink)' }}>
               {mode === 'register' ? 'Daftar Akun Pelajar' : 'Masuk ke Akun Lentera'}
@@ -360,11 +375,23 @@ export function DesktopLogin({ onNavigate, onToast }) {
 }
 
 export function DesktopOnboarding({ profile, setProfile, onNavigate, onToast }) {
-  const levels = ['SMP', 'SMA / SMK', 'Mahasiswa'];
-  const grades = ['Kelas 10', 'Kelas 11', 'Kelas 12'];
+  const levels = EDUCATION_LEVELS;
+  const currentLevel = GRADES_BY_LEVEL[profile.level] ? profile.level : 'SMA / SMK';
+  const grades = GRADES_BY_LEVEL[currentLevel];
   const allSubjects = ['Matematika', 'Fisika', 'Biologi', 'Kimia', 'Bahasa Inggris', 'Informatika'];
   const times = ['Pagi (06.00-08.00)', 'Sore (16.00-18.00)', 'Malam (19.00-21.00)'];
   const styles = ['Bertahap (Sokratik)', 'Visual & Contoh', 'Latihan Intensif'];
+
+  const handleSelectLevel = (lv) => {
+    const nextGrades = GRADES_BY_LEVEL[lv] || GRADES_BY_LEVEL['SMA / SMK'];
+    const nextKelas = nextGrades.includes(profile.kelas) ? profile.kelas : nextGrades[0];
+    setProfile({
+      ...profile,
+      level: lv,
+      kelas: nextKelas,
+      grade: `${lv} • ${nextKelas}`,
+    });
+  };
 
   const selectedSubjects = profile.subjectsList || ['Matematika', 'Fisika', 'Biologi'];
 
@@ -405,36 +432,39 @@ export function DesktopOnboarding({ profile, setProfile, onNavigate, onToast }) 
               />
             </div>
 
-            <div className="d-grid-even" style={{ gap: 14 }}>
-              <div>
-                <div className="d-label">2. Jenjang Pendidikan</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {levels.map((lv) => (
-                    <button
-                      key={lv}
-                      type="button"
-                      onClick={() => setProfile({ ...profile, level: lv, grade: `${lv} • ${profile.kelas || 'Kelas 11'}` })}
-                      className={`d-pill ${profile.level === lv ? 'active' : ''}`}
-                    >
-                      {lv}
-                    </button>
-                  ))}
-                </div>
+            <div>
+              <div className="d-label">2. Jenjang Pendidikan</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                {levels.map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    onClick={() => handleSelectLevel(lv)}
+                    className={`d-pill ${currentLevel === lv ? 'active' : ''}`}
+                    style={{ height: 38 }}
+                  >
+                    {lv}
+                  </button>
+                ))}
               </div>
-              <div>
-                <div className="d-label">3. Kelas / Semester</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {grades.map((gr) => (
-                    <button
-                      key={gr}
-                      type="button"
-                      onClick={() => setProfile({ ...profile, kelas: gr, grade: `${profile.level || 'SMA / SMK'} • ${gr}` })}
-                      className={`d-pill ${profile.kelas === gr ? 'active' : ''}`}
-                    >
-                      {gr}
-                    </button>
-                  ))}
-                </div>
+            </div>
+
+            <div>
+              <div className="d-label">
+                3. {currentLevel === 'Mahasiswa' ? 'Semester Kuliah' : `Pilih Kelas (${currentLevel})`}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                {grades.map((gr) => (
+                  <button
+                    key={gr}
+                    type="button"
+                    onClick={() => setProfile({ ...profile, level: currentLevel, kelas: gr, grade: `${currentLevel} • ${gr}` })}
+                    className={`d-pill ${profile.kelas === gr ? 'active' : ''}`}
+                    style={{ height: 38 }}
+                  >
+                    {gr}
+                  </button>
+                ))}
               </div>
             </div>
 

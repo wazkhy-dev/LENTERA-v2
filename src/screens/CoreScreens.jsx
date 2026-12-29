@@ -18,6 +18,7 @@ import {
   SparklineChart,
   BackButton,
   ToggleSwitch,
+  LenteraLogo,
   staggerContainer,
   fadeUpItem,
 } from '../components/ui';
@@ -60,12 +61,15 @@ export function DashboardScreen({ profile, schedules = [], homeSummary, unreadCo
       <div className="hero-header" style={{ paddingBottom: 40 }}>
         <CubeWatermark size={68} style={{ top: -8, right: -8, opacity: 0.18 }} />
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', position: 'relative', zIndex: 2 }}>
-          <div>
-            <div className="hero-eyebrow">BERANDA • {formatLongHeaderDate()}</div>
-            <h1 className="hero-title">Halo, {profile.name}</h1>
-            <p className="hero-subtitle">
-              Siap lanjut belajar hari ini? Streak {profile.streakDays ?? 0} hari • {profile.xpPoints ?? 0} XP
-            </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+            <LenteraLogo size={38} variant="elevated" />
+            <div>
+              <div className="hero-eyebrow">BERANDA • {formatLongHeaderDate()}</div>
+              <h1 className="hero-title">Halo, {profile.name}</h1>
+              <p className="hero-subtitle">
+                Siap lanjut belajar hari ini? Streak {profile.streakDays ?? 0} hari • {profile.xpPoints ?? 0} XP
+              </p>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <motion.button

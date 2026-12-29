@@ -562,3 +562,42 @@ export function ConfirmDialog({ dialog, onClose }) {
     </AnimatePresence>
   );
 }
+
+export function LenteraLogo({ size = 38, variant = 'soft', style }) {
+  const isWhiteCard = variant === 'elevated';
+  const imgSize = Math.round(size * 0.74);
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.3),
+        background: isWhiteCard
+          ? '#FFFFFF'
+          : 'linear-gradient(145deg, #FFFDFB 0%, #FFF2E6 100%)',
+        border: isWhiteCard
+          ? '1px solid rgba(255, 255, 255, 0.85)'
+          : '1px solid rgba(238, 94, 20, 0.18)',
+        boxShadow: isWhiteCard
+          ? '0 8px 20px rgba(120, 44, 8, 0.2)'
+          : '0 4px 12px rgba(238, 94, 20, 0.14)',
+        display: 'grid',
+        placeItems: 'center',
+        flexShrink: 0,
+        ...style,
+      }}
+    >
+      <img
+        src="/lentera-logo.png"
+        alt="Logo Lentera"
+        style={{
+          width: imgSize,
+          height: imgSize,
+          objectFit: 'contain',
+          display: 'block',
+          filter: 'drop-shadow(0 2px 4px rgba(238, 94, 20, 0.18))',
+        }}
+      />
+    </div>
+  );
+}

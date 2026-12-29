@@ -16,7 +16,8 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import './desktop.css';
-import { SparkleIcon } from '../components/ui';
+import { LenteraLogo } from '../components/ui';
+import { DesktopPageSkeleton } from '../components/LoadingUI';
 import { useLentera } from '../context/LenteraContext';
 import { DesktopLogin, DesktopOnboarding } from './screens/DesktopAuth';
 import { DesktopDashboard, DesktopCalendar, DesktopReminder, DesktopMyTasks } from './screens/DesktopCore';
@@ -42,6 +43,18 @@ const ACTIVE_NAV_MAP = {
   profile: 'profile',
 };
 
+const SKELETON_PAGES = new Set([
+  'dashboard',
+  'tasks',
+  'calendar',
+  'reminder',
+  'ai-home',
+  'chat',
+  'progress',
+  'notifications',
+  'profile',
+]);
+
 export default function DesktopApp() {
   const {
     authReady,
@@ -57,28 +70,48 @@ export default function DesktopApp() {
     homeSummary,
     logout,
     addTask,
+    editTask,
     updateTaskProgress,
     completeTask,
     archiveTask,
     deleteTask,
     addSchedule,
+    editSchedule,
+    toggleScheduleDone,
+    deleteSchedule,
   } = useLentera();
 
   const [page, setPage] = useState('login');
   const [params, setParams] = useState({});
   const [toast, setToast] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [pageLoading, setPageLoading] = useState(false);
   const toastTimer = useRef(null);
+  const skelTimer = useRef(null);
   const [lastScore, setLastScore] = useState(90);
+
+  const triggerSkeleton = useCallback((targetPage) => {
+    clearTimeout(skelTimer.current);
+    if (!SKELETON_PAGES.has(targetPage)) {
+      setPageLoading(false);
+      return;
+    }
+    setPageLoading(true);
+    skelTimer.current = setTimeout(() => setPageLoading(false), 380);
+  }, []);
+
+  React.useEffect(() => () => clearTimeout(skelTimer.current), []);
 
   React.useEffect(() => {
     if (!authReady) return;
     if (isAuthenticated && page === 'login') {
       setPage('dashboard');
+      triggerSkeleton('dashboard');
     } else if (!isAuthenticated && page !== 'login' && page !== 'onboarding') {
       setPage('login');
+      setPageLoading(false);
     }
-  }, [authReady, isAuthenticated, page]);
+  }, [authReady, isAuthenticated, page, triggerSkeleton]);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -87,10 +120,13 @@ export default function DesktopApp() {
   }, []);
 
   const navigate = useCallback((nextPage, nextParams = {}) => {
-    setPage(nextPage);
+    setPage((prev) => {
+      if (prev !== nextPage) triggerSkeleton(nextPage);
+      return nextPage;
+    });
     setParams(nextParams);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [triggerSkeleton]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -148,6 +184,7 @@ export default function DesktopApp() {
           <DesktopMyTasks
             tasks={tasks}
             onAddTask={addTask}
+            onEditTask={editTask}
             onUpdateProgress={updateTaskProgress}
             onArchiveTask={handleArchiveTask}
             onDeleteTask={handleDeleteTask}
@@ -158,25 +195,38 @@ export default function DesktopApp() {
           />
         );
       case 'calendar':
-        return <DesktopCalendar events={events} onNavigate={navigate} />;
+        return (
+          <DesktopCalendar
+            events={events}
+            onToggleDone={toggleScheduleDone}
+            onDeleteEvent={deleteSchedule}
+            onConfirm={setDialog}
+            onToast={showToast}
+            onNavigate={navigate}
+          />
+        );
       case 'reminder':
         return (
           <DesktopReminder
             params={params}
             events={events}
-            onAddEvent={(ev) => addSchedule(ev)}
+            onAddEvent={addSchedule}
+            onEditEvent={editSchedule}
+            onToggleDone={toggleScheduleDone}
+            onDeleteEvent={deleteSchedule}
+            onConfirm={setDialog}
             onToast={showToast}
             onNavigate={navigate}
           />
         );
       case 'ai-home':
-        return <DesktopAiHome profile={profile} onNavigate={navigate} onToast={showToast} />;
+        return <DesktopAiHome profile={profile} onNavigate={navigate} onToast={showToast} onConfirm={setDialog} />;
       case 'chat':
-        return <DesktopAiChat params={params} onNavigate={navigate} />;
+        return <DesktopAiChat params={params} onNavigate={navigate} onConfirm={setDialog} onToast={showToast} />;
       case 'upload':
         return <DesktopUpload onAddTask={addTask} onNavigate={navigate} onToast={showToast} />;
       case 'analysis':
-        return <DesktopAnalysis onNavigate={navigate} />;
+        return <DesktopAnalysis params={params} onNavigate={navigate} />;
       case 'guided':
         return <DesktopGuided onNavigate={navigate} />;
       case 'focus':
@@ -236,9 +286,7 @@ export default function DesktopApp() {
             {/* Fixed Left Sidebar matching Figma 1440x900 */}
             <aside className="d-sidebar">
               <button type="button" className="d-brand" onClick={() => navigate('dashboard')}>
-                <div className="d-brand-orb">
-                  <SparkleIcon size={16} />
-                </div>
+                <LenteraLogo size={40} variant="soft" />
                 <div>
                   <div className="d-brand-title">LENTERA</div>
                   <div className="d-brand-sub">AI Learning Companion</div>
@@ -302,15 +350,27 @@ export default function DesktopApp() {
             {/* Main Content Stage */}
             <main className="d-main">
               <AnimatePresence mode="wait">
-                <motion.div
-                  key={page}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  {renderPage()}
-                </motion.div>
+                {pageLoading ? (
+                  <motion.div
+                    key={`skel-${page}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <DesktopPageSkeleton page={page} />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key={page}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {renderPage()}
+                  </motion.div>
+                )}
               </AnimatePresence>
             </main>
           </div>

@@ -221,3 +221,22 @@ export const GUIDED_PROBLEMS = [
     ],
   },
 ];
+
+export const EDUCATION_LEVELS = ['SD', 'SMP', 'SMA / SMK', 'Mahasiswa'];
+
+export const GRADES_BY_LEVEL = {
+  SD: ['Kelas 1', 'Kelas 2', 'Kelas 3', 'Kelas 4', 'Kelas 5', 'Kelas 6'],
+  SMP: ['Kelas 7', 'Kelas 8', 'Kelas 9'],
+  'SMA / SMK': ['Kelas 10', 'Kelas 11', 'Kelas 12'],
+  Mahasiswa: [
+    'Semester 1',
+    'Semester 2',
+    'Semester 3',
+    'Semester 4',
+    'Semester 5',
+    'Semester 6',
+    'Semester 7',
+    'Semester 8',
+    'Semester >8',
+  ],
+};

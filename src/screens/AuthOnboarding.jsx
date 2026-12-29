@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { CubeWatermark, GoogleLogo, BackButton, staggerContainer, fadeUpItem } from '../components/ui';
+import { CubeWatermark, GoogleLogo, BackButton, LenteraLogo, staggerContainer, fadeUpItem } from '../components/ui';
 import { useLentera } from '../context/LenteraContext';
+import { EDUCATION_LEVELS, GRADES_BY_LEVEL } from '../data/mockData';
 
 export function LoginScreen({ onNavigate, onToast }) {
   const { isSupabaseConfigured, login, register, loginWithGoogle, resetPassword } = useLentera();
@@ -61,8 +62,20 @@ export function LoginScreen({ onNavigate, onToast }) {
         style={{ position: 'relative', zIndex: 2, width: '100%', margin: 'auto 0' }}
       >
         <motion.div variants={fadeUpItem} style={{ color: '#fff', marginBottom: 22, padding: '0 4px' }}>
-          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.12em', opacity: 0.92, marginBottom: 8 }}>
-            LENTERA
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 9,
+              padding: '5px 13px 5px 5px',
+              borderRadius: 999,
+              background: 'rgba(255, 255, 255, 0.2)',
+              border: '1px solid rgba(255, 255, 255, 0.28)',
+              marginBottom: 12,
+            }}
+          >
+            <LenteraLogo size={28} variant="elevated" style={{ borderRadius: '50%' }} />
+            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.12em' }}>LENTERA</span>
           </div>
           <h1 style={{ margin: 0, fontSize: 31, fontWeight: 800, lineHeight: 1.12, letterSpacing: '-0.03em' }}>
             Halo, selamat
@@ -282,15 +295,28 @@ export function LoginScreen({ onNavigate, onToast }) {
 
 export function OnboardingScreen({ profile, setProfile, onNavigate, onBack, onToast, params }) {
   const isEditMode = params?.from === 'profile';
+  const currentLevel = GRADES_BY_LEVEL[profile.level] ? profile.level : 'SMA / SMK';
+  const gradeOptions = GRADES_BY_LEVEL[currentLevel];
+
   const fields = [
     { key: 'name', label: 'Nama Panggilan' },
-    { key: 'grade', label: 'Jenjang & Kelas' },
     { key: 'subjects', label: 'Mata Pelajaran Fokus' },
     { key: 'studyTime', label: 'Waktu Belajar Favorit' },
     { key: 'aiStyle', label: 'Preferensi Gaya Belajar AI' },
   ];
 
   const [editing, setEditing] = useState(null);
+
+  const handleLevelPick = (lv) => {
+    const opts = GRADES_BY_LEVEL[lv] || GRADES_BY_LEVEL['SMA / SMK'];
+    const nextKelas = opts.includes(profile.kelas) ? profile.kelas : opts[0];
+    setProfile({
+      ...profile,
+      level: lv,
+      kelas: nextKelas,
+      grade: `${lv} • ${nextKelas}`,
+    });
+  };
 
   return (
     <div className="screen">
@@ -313,7 +339,86 @@ export function OnboardingScreen({ profile, setProfile, onNavigate, onBack, onTo
         className="screen-body overlap-header"
         style={{ gap: 10 }}
       >
-        {fields.map((f) => (
+        {fields.slice(0, 1).map((f) => (
+          <motion.div
+            key={f.key}
+            variants={fadeUpItem}
+            whileTap={{ scale: 0.99 }}
+            onClick={() => setEditing(f.key)}
+            className="card"
+            style={{
+              padding: '13px 15px',
+              cursor: 'pointer',
+              borderColor: editing === f.key ? 'var(--orange-400)' : 'rgba(238, 94, 20, 0.08)',
+              transition: 'border-color 0.2s ease',
+            }}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', marginBottom: 4 }}>
+              {f.label}
+            </div>
+            {editing === f.key ? (
+              <input
+                autoFocus
+                value={profile[f.key]}
+                onChange={(e) => setProfile({ ...profile, [f.key]: e.target.value })}
+                onBlur={() => setEditing(null)}
+                onKeyDown={(e) => e.key === 'Enter' && setEditing(null)}
+                style={{
+                  width: '100%',
+                  border: 0,
+                  background: 'transparent',
+                  padding: 0,
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  color: 'var(--ink)',
+                  outline: 'none',
+                }}
+              />
+            ) : (
+              <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
+                {profile[f.key]}
+              </div>
+            )}
+          </motion.div>
+        ))}
+
+        {/* Jenjang Pendidikan & Kelas / Semester */}
+        <motion.div variants={fadeUpItem} className="card" style={{ padding: '13px 15px' }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', marginBottom: 7 }}>
+            Jenjang Pendidikan
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginBottom: 10 }}>
+            {EDUCATION_LEVELS.map((lv) => (
+              <button
+                key={lv}
+                type="button"
+                onClick={() => handleLevelPick(lv)}
+                className={`pill-btn ${currentLevel === lv ? 'solid' : ''}`}
+                style={{ padding: '6px 4px', fontSize: 10.5, textAlign: 'center' }}
+              >
+                {lv}
+              </button>
+            ))}
+          </div>
+          <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', marginBottom: 7 }}>
+            {currentLevel === 'Mahasiswa' ? 'Semester Kuliah' : `Kelas (${currentLevel})`}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+            {gradeOptions.map((gr) => (
+              <button
+                key={gr}
+                type="button"
+                onClick={() => setProfile({ ...profile, level: currentLevel, kelas: gr, grade: `${currentLevel} • ${gr}` })}
+                className={`pill-btn ${profile.kelas === gr ? 'solid' : ''}`}
+                style={{ padding: '6px 4px', fontSize: 10.5, textAlign: 'center' }}
+              >
+                {gr}
+              </button>
+            ))}
+          </div>
+        </motion.div>
+
+        {fields.slice(1).map((f) => (
           <motion.div
             key={f.key}
             variants={fadeUpItem}
@@ -364,7 +469,7 @@ export function OnboardingScreen({ profile, setProfile, onNavigate, onBack, onTo
             Target belajar 45 mnt/hari • Pengingat aktif
           </div>
           <div style={{ fontSize: 11, color: 'var(--ink-secondary)', opacity: 0.8, marginTop: 2 }}>
-            Kurikulum disesuaikan untuk SMA Kelas 11
+            Kurikulum disesuaikan untuk {profile.grade}
           </div>
         </motion.div>
 

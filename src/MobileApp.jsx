@@ -3,7 +3,8 @@ import './mobile.css';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
 import { SCREEN_LIST } from './data/mockData';
-import { BottomNav, QuickActionSheet, SparkleIcon, ConfirmDialog } from './components/ui';
+import { BottomNav, QuickActionSheet, LenteraLogo, ConfirmDialog } from './components/ui';
+import { MobilePageSkeleton } from './components/LoadingUI';
 import { useLentera } from './context/LenteraContext';
 import { LoginScreen, OnboardingScreen } from './screens/AuthOnboarding';
 import { DashboardScreen, CalendarScreen, ReminderScreen } from './screens/CoreScreens';
@@ -27,6 +28,7 @@ const NAV_ACTIVE_MAP = {
 
 // Root screens: navigating here clears the back history
 const ROOT_SCREENS = new Set(['login', 'dashboard', 'calendar', 'ai-home', 'progress']);
+const MOBILE_SKELETON_SCREENS = new Set(['dashboard', 'calendar', 'ai-home', 'chat', 'progress', 'notifications', 'profile']);
 
 const GROUPS = ['Onboarding', 'Utama', 'AI & Tugas', 'Belajar', 'Progres & Akun'];
 
@@ -56,20 +58,36 @@ export default function MobileApp() {
   const [fabOpen, setFabOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [screenLoading, setScreenLoading] = useState(false);
   const toastTimer = useRef(null);
+  const skelTimer = useRef(null);
 
   const current = stack[stack.length - 1];
   const screen = current.id;
   const params = current.params || {};
 
+  const triggerMobileSkeleton = useCallback((target) => {
+    clearTimeout(skelTimer.current);
+    if (!MOBILE_SKELETON_SCREENS.has(target)) {
+      setScreenLoading(false);
+      return;
+    }
+    setScreenLoading(true);
+    skelTimer.current = setTimeout(() => setScreenLoading(false), 340);
+  }, []);
+
+  useEffect(() => () => clearTimeout(skelTimer.current), []);
+
   useEffect(() => {
     if (!authReady) return;
     if (isAuthenticated && screen === 'login') {
       setStack([{ id: 'dashboard', params: {} }]);
+      triggerMobileSkeleton('dashboard');
     } else if (!isAuthenticated && screen !== 'login' && screen !== 'onboarding') {
       setStack([{ id: 'login', params: {} }]);
+      setScreenLoading(false);
     }
-  }, [authReady, isAuthenticated, screen]);
+  }, [authReady, isAuthenticated, screen, triggerMobileSkeleton]);
 
   const [lastScore, setLastScore] = useState(90);
 
@@ -92,6 +110,7 @@ export default function MobileApp() {
       const entry = { id: target, params: opts.params || {} };
       const isRoot = opts.reset || ROOT_SCREENS.has(target);
       setDirection(isRoot && screenIndex(target) < screenIndex(screen) ? -1 : 1);
+      if (target !== screen) triggerMobileSkeleton(target);
       setStack((prev) => {
         if (isRoot) return [entry];
         if (opts.replace) return [...prev.slice(0, -1), entry];
@@ -100,7 +119,7 @@ export default function MobileApp() {
       // Keep the browser / Android back button in sync
       window.history.pushState({ lentera: true }, '');
     },
-    [screen]
+    [screen, triggerMobileSkeleton]
   );
 
   // Browser / hardware back button pops our history
@@ -216,9 +235,7 @@ export default function MobileApp() {
       <MotionConfig reducedMotion="user">
       <div className="stage">
         <div className="desktop-brand-badge">
-          <div className="desktop-brand-dot">
-            <SparkleIcon size={18} />
-          </div>
+          <LenteraLogo size={36} variant="elevated" />
           <div className="desktop-brand-text">
             <strong>LENTERA</strong>
             <span>16 Mobile Screens</span>
@@ -247,17 +264,30 @@ export default function MobileApp() {
         <main className="phone-frame">
           <div className="screen-host">
             <AnimatePresence mode="wait" custom={direction}>
-              <motion.div
-                key={`${screen}-${stack.length}`}
-                custom={direction}
-                variants={slideVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                style={{ position: 'absolute', inset: 0 }}
-              >
-                {renderScreen()}
-              </motion.div>
+              {screenLoading ? (
+                <motion.div
+                  key={`mskel-${screen}`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  style={{ position: 'absolute', inset: 0 }}
+                >
+                  <MobilePageSkeleton screen={screen} />
+                </motion.div>
+              ) : (
+                <motion.div
+                  key={`${screen}-${stack.length}`}
+                  custom={direction}
+                  variants={slideVariants}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  style={{ position: 'absolute', inset: 0 }}
+                >
+                  {renderScreen()}
+                </motion.div>
+              )}
             </AnimatePresence>
 
             <AnimatePresence>

@@ -1,5 +1,6 @@
 -- ============================================================================
 -- LENTERA SUPABASE SCHEMA + ROW-LEVEL SECURITY (RLS) + CLEAN PROFILE TRIGGER
+-- Mencakup: profiles, tasks, schedules, learning_sessions, ai_conversations, ai_messages
 -- Jalankan seluruh script ini di Supabase Dashboard -> SQL Editor -> New Query
 -- ============================================================================
 
@@ -18,10 +19,13 @@ create table if not exists public.profiles (
   ai_style text not null default 'Bertahap (Sokratik)',
   streak_days integer not null default 0,
   xp_points integer not null default 0,
+  ai_points integer not null default 200,
   daily_target_minutes integer not null default 45,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists ai_points integer not null default 200;
 
 -- 2. TASKS TABLE (My Tasks / Tugas Saya)
 create table if not exists public.tasks (
@@ -35,6 +39,7 @@ create table if not exists public.tasks (
   status_label text not null default 'Belum Dimulai',
   mastery_badge text,
   progress integer not null default 0 check (progress >= 0 and progress <= 100),
+  image_url text,
   uploaded_label text not null default 'Baru saja',
   cta_label text not null default 'Mulai Belajar',
   target_screen text not null default 'guided',
@@ -42,9 +47,10 @@ create table if not exists public.tasks (
   updated_at timestamptz not null default now()
 );
 
+alter table public.tasks add column if not exists image_url text;
 create index if not exists idx_tasks_user_id on public.tasks(user_id);
 
--- 3. SCHEDULES TABLE (Jadwal Beranda & Kalender Belajar berbasis tanggal nyata)
+-- 3. SCHEDULES TABLE (Kalender Belajar & Buat Pengingat)
 create table if not exists public.schedules (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -52,14 +58,25 @@ create table if not exists public.schedules (
   date_label text not null default '',
   title text not null,
   time_label text not null default '19.00 - 20.00',
+  start_time text not null default '19:00',
+  end_time text not null default '20:00',
   subtitle text not null default '',
   category text not null default 'Tugas',
   repeat_cycle text not null default 'Sekali',
   subject text not null default 'Matematika',
   color text not null default 'orange',
+  remind_before boolean not null default true,
+  is_completed boolean not null default false,
   target_screen text not null default 'guided',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
+
+alter table public.schedules add column if not exists start_time text not null default '19:00';
+alter table public.schedules add column if not exists end_time text not null default '20:00';
+alter table public.schedules add column if not exists remind_before boolean not null default true;
+alter table public.schedules add column if not exists is_completed boolean not null default false;
+alter table public.schedules add column if not exists updated_at timestamptz not null default now();
 
 create index if not exists idx_schedules_user_date on public.schedules(user_id, iso_date);
 
@@ -78,14 +95,47 @@ create table if not exists public.learning_sessions (
 
 create index if not exists idx_learning_sessions_user_id on public.learning_sessions(user_id);
 
+-- 5. AI CONVERSATIONS TABLE (Lentera AI Tutor Sessions)
+create table if not exists public.ai_conversations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  task_id uuid references public.tasks(id) on delete set null,
+  title text not null default 'Percakapan Baru',
+  subject text not null default 'Matematika',
+  mode text not null default 'Bimbing' check (mode in ('Bimbing', 'Konsep', 'Latihan', 'Review')),
+  status_label text not null default 'Aktif',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_ai_conversations_user_id on public.ai_conversations(user_id);
+create index if not exists idx_ai_conversations_task_id on public.ai_conversations(task_id);
+
+-- 6. AI MESSAGES TABLE (Pesan di dalam Percakapan Tanya AI)
+create table if not exists public.ai_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.ai_conversations(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null check (role in ('user', 'ai')),
+  step_label text,
+  content text not null,
+  image_url text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_ai_messages_conv_id on public.ai_messages(conversation_id, created_at);
+create index if not exists idx_ai_messages_user_id on public.ai_messages(user_id);
+
 -- ============================================================================
--- ROW-LEVEL SECURITY (RLS) POLICIES (Best Practice: TO authenticated + select auth.uid())
+-- ROW-LEVEL SECURITY (RLS) POLICIES (TO authenticated + (select auth.uid()))
 -- ============================================================================
 
 alter table public.profiles enable row level security;
 alter table public.tasks enable row level security;
 alter table public.schedules enable row level security;
 alter table public.learning_sessions enable row level security;
+alter table public.ai_conversations enable row level security;
+alter table public.ai_messages enable row level security;
 
 -- Profiles policies
 drop policy if exists "Users can view own profile" on public.profiles;
@@ -134,23 +184,91 @@ create policy "Users can delete own tasks"
   using ((select auth.uid()) = user_id);
 
 -- Schedules policies
-drop policy if exists "Users can manage own schedules" on public.schedules;
-create policy "Users can manage own schedules"
-  on public.schedules for all
+drop policy if exists "Users can view own schedules" on public.schedules;
+create policy "Users can view own schedules"
+  on public.schedules for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own schedules" on public.schedules;
+create policy "Users can insert own schedules"
+  on public.schedules for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update own schedules" on public.schedules;
+create policy "Users can update own schedules"
+  on public.schedules for update
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete own schedules" on public.schedules;
+create policy "Users can delete own schedules"
+  on public.schedules for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 -- Learning sessions policies
-drop policy if exists "Users can manage own learning sessions" on public.learning_sessions;
-create policy "Users can manage own learning sessions"
-  on public.learning_sessions for all
+drop policy if exists "Users can view own learning sessions" on public.learning_sessions;
+create policy "Users can view own learning sessions"
+  on public.learning_sessions for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own learning sessions" on public.learning_sessions;
+create policy "Users can insert own learning sessions"
+  on public.learning_sessions for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+-- AI Conversations policies
+drop policy if exists "Users can view own ai conversations" on public.ai_conversations;
+create policy "Users can view own ai conversations"
+  on public.ai_conversations for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own ai conversations" on public.ai_conversations;
+create policy "Users can insert own ai conversations"
+  on public.ai_conversations for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update own ai conversations" on public.ai_conversations;
+create policy "Users can update own ai conversations"
+  on public.ai_conversations for update
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
+drop policy if exists "Users can delete own ai conversations" on public.ai_conversations;
+create policy "Users can delete own ai conversations"
+  on public.ai_conversations for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- AI Messages policies
+drop policy if exists "Users can view own ai messages" on public.ai_messages;
+create policy "Users can view own ai messages"
+  on public.ai_messages for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own ai messages" on public.ai_messages;
+create policy "Users can insert own ai messages"
+  on public.ai_messages for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete own ai messages" on public.ai_messages;
+create policy "Users can delete own ai messages"
+  on public.ai_messages for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
 -- ============================================================================
--- TRIGGER: OTOMATIS BUAT PROFIL BERSIH SAAT USER BARU REGISTER (TANPA DATA PALSU)
+-- TRIGGER: OTOMATIS BUAT PROFIL BERSIH SAAT USER BARU REGISTER
 -- ============================================================================
 
 create or replace function public.handle_new_user()
@@ -173,8 +291,8 @@ begin
     regexp_replace(split_part(new.email, '@', 1), '[^a-zA-Z0-9_]', '', 'g')
   )) || '_' || substr(replace(new.id::text, '-', ''), 1, 4);
 
-  insert into public.profiles (id, name, username, email, streak_days, xp_points)
-  values (new.id, v_name, v_username, new.email, 0, 0)
+  insert into public.profiles (id, name, username, email, streak_days, xp_points, ai_points)
+  values (new.id, v_name, v_username, new.email, 0, 0, 200)
   on conflict (id) do nothing;
 
   return new;

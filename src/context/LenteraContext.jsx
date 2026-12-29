@@ -10,14 +10,29 @@ import {
   signOutAccount,
   saveProfileUpdates,
   createTaskRecord,
+  editTaskRecord,
   updateTaskProgressRecord,
   completeTaskRecord,
   archiveTaskRecord,
   deleteTaskRecord,
   createScheduleRecord,
+  updateScheduleRecord,
+  toggleScheduleCompleteRecord,
+  deleteScheduleRecord,
+  createAiConversationRecord,
+  updateAiConversationRecord,
+  deleteAiConversationRecord,
+  appendAiMessageRecord,
+  deductAiPointsRecord,
   computeHomeSummary,
   normalizeProfile,
 } from '../services/lenteraService';
+import {
+  generateAiTutorReply,
+  inferSubjectFromText,
+  buildConversationTitle,
+  isGeminiConfigured,
+} from '../services/aiTutorEngine';
 
 const LenteraContext = createContext(null);
 
@@ -29,6 +44,9 @@ export function LenteraProvider({ children }) {
   const [schedules, setSchedules] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [messagesByConv, setMessagesByConv] = useState({});
+  const [activeConversationId, setActiveConversationId] = useState(null);
 
   const pushNotification = useCallback((notif) => {
     setNotifications((prev) => [
@@ -51,12 +69,19 @@ export function LenteraProvider({ children }) {
       setSchedules([]);
       setSessions([]);
       setNotifications([]);
+      setConversations([]);
+      setMessagesByConv({});
+      setActiveConversationId(null);
       return;
     }
     setProfileState(payload.profile);
     setTasks(payload.tasks || []);
     setSchedules(payload.schedules || []);
     setSessions(payload.sessions || []);
+    const convs = payload.conversations || [];
+    setConversations(convs);
+    setMessagesByConv(payload.messagesByConv || {});
+    setActiveConversationId((prev) => (prev && convs.some((c) => c.id === prev) ? prev : convs[0]?.id || null));
     setIsAuthenticated(true);
   }, []);
 
@@ -91,6 +116,7 @@ export function LenteraProvider({ children }) {
     };
   }, [applySessionPayload]);
 
+  /* ============ AUTH ============ */
   const login = useCallback(async ({ identifier, password }) => {
     const payload = await signInAccount({ identifier, password });
     applySessionPayload(payload);
@@ -99,23 +125,17 @@ export function LenteraProvider({ children }) {
 
   const register = useCallback(async ({ name, username, email, password }) => {
     const result = await signUpAccount({ name, username, email, password });
-    if (!result?.needsEmailConfirm) {
-      applySessionPayload(result);
-    }
+    if (!result?.needsEmailConfirm) applySessionPayload(result);
     return result;
   }, [applySessionPayload]);
 
   const loginWithGoogle = useCallback(async () => {
     const result = await signInWithGoogleAccount();
-    if (!result?.redirecting) {
-      applySessionPayload(result);
-    }
+    if (!result?.redirecting) applySessionPayload(result);
     return result;
   }, [applySessionPayload]);
 
-  const resetPassword = useCallback(async (email) => {
-    return sendPasswordReset(email);
-  }, []);
+  const resetPassword = useCallback(async (email) => sendPasswordReset(email), []);
 
   const logout = useCallback(async () => {
     await signOutAccount();
@@ -133,6 +153,7 @@ export function LenteraProvider({ children }) {
     return merged;
   }, [profile, isAuthenticated]);
 
+  /* ============ TASKS CRUD ============ */
   const addTask = useCallback(async (taskInput) => {
     const created = await createTaskRecord(profile.id, taskInput);
     setTasks((prev) => [created, ...prev]);
@@ -147,6 +168,14 @@ export function LenteraProvider({ children }) {
     return created;
   }, [profile.id, pushNotification]);
 
+  const editTask = useCallback(async (taskId, updates) => {
+    const updated = await editTaskRecord(profile.id, taskId, updates);
+    if (updated) {
+      setTasks((prev) => prev.map((t) => (String(t.id) === String(taskId) ? updated : t)));
+    }
+    return updated;
+  }, [profile.id]);
+
   const updateTaskProgress = useCallback(async (taskId, progress) => {
     const updated = await updateTaskProgressRecord(profile.id, taskId, progress);
     if (updated) {
@@ -159,9 +188,7 @@ export function LenteraProvider({ children }) {
     const res = await completeTaskRecord(profile.id, taskId, score);
     if (res?.task) {
       setTasks((prev) => prev.map((t) => (String(t.id) === String(taskId) ? res.task : t)));
-      if (res.session) {
-        setSessions((prev) => [res.session, ...prev]);
-      }
+      if (res.session) setSessions((prev) => [res.session, ...prev]);
       setProfileState((p) => ({
         ...p,
         xpPoints: Number(p.xpPoints || 0) + 35,
@@ -192,6 +219,7 @@ export function LenteraProvider({ children }) {
     setTasks((prev) => prev.filter((t) => String(t.id) !== String(taskId)));
   }, [profile.id]);
 
+  /* ============ SCHEDULES / REMINDERS CRUD ============ */
   const addSchedule = useCallback(async (scheduleInput) => {
     const created = await createScheduleRecord(profile.id, scheduleInput);
     setSchedules((prev) => [created, ...prev]);
@@ -206,6 +234,140 @@ export function LenteraProvider({ children }) {
     return created;
   }, [profile.id, pushNotification]);
 
+  const editSchedule = useCallback(async (scheduleId, updates) => {
+    const updated = await updateScheduleRecord(profile.id, scheduleId, updates);
+    if (updated) {
+      setSchedules((prev) => prev.map((s) => (String(s.id) === String(scheduleId) ? updated : s)));
+    }
+    return updated;
+  }, [profile.id]);
+
+  const toggleScheduleDone = useCallback(async (scheduleId, isCompleted) => {
+    const updated = await toggleScheduleCompleteRecord(profile.id, scheduleId, isCompleted);
+    if (updated) {
+      setSchedules((prev) => prev.map((s) => (String(s.id) === String(scheduleId) ? updated : s)));
+    }
+    return updated;
+  }, [profile.id]);
+
+  const deleteSchedule = useCallback(async (scheduleId) => {
+    await deleteScheduleRecord(profile.id, scheduleId);
+    setSchedules((prev) => prev.filter((s) => String(s.id) !== String(scheduleId)));
+  }, [profile.id]);
+
+  /* ============ LENTERA AI TUTOR CRUD ============ */
+  const startNewConversation = useCallback(
+    async ({ title = 'Percakapan Baru', subject = 'Matematika', mode = 'Bimbing', taskId = null } = {}) => {
+      const conv = await createAiConversationRecord(profile.id, { title, subject, mode, taskId });
+      setConversations((prev) => [conv, ...prev]);
+      setMessagesByConv((prev) => ({ ...prev, [conv.id]: [] }));
+      setActiveConversationId(conv.id);
+      return conv;
+    },
+    [profile.id]
+  );
+
+  const changeConversationMode = useCallback(
+    async (convId, mode) => {
+      if (!convId) return;
+      const updated = await updateAiConversationRecord(profile.id, convId, { mode });
+      if (updated) {
+        setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
+      }
+    },
+    [profile.id]
+  );
+
+  const deleteConversation = useCallback(
+    async (convId) => {
+      await deleteAiConversationRecord(profile.id, convId);
+      setConversations((prev) => {
+        const remaining = prev.filter((c) => c.id !== convId);
+        setActiveConversationId((cur) => (cur === convId ? remaining[0]?.id || null : cur));
+        return remaining;
+      });
+      setMessagesByConv((prev) => {
+        const copy = { ...prev };
+        delete copy[convId];
+        return copy;
+      });
+    },
+    [profile.id]
+  );
+
+  const sendAiMessage = useCallback(
+    async ({ conversationId = null, text = '', imageUrl = null, mode = 'Bimbing', taskId = null }) => {
+      const cleanText = String(text || '').trim();
+      if (!cleanText && !imageUrl) return null;
+
+      let convId = conversationId;
+      let currentHistory = convId ? messagesByConv[convId] || [] : [];
+
+      if (!convId) {
+        const subject = inferSubjectFromText(cleanText);
+        const title = buildConversationTitle(cleanText || 'Foto Soal', mode);
+        const createdConv = await createAiConversationRecord(profile.id, {
+          title,
+          subject,
+          mode,
+          taskId,
+        });
+        convId = createdConv.id;
+        currentHistory = [];
+        setConversations((prev) => [createdConv, ...prev]);
+        setMessagesByConv((prev) => ({ ...prev, [convId]: [] }));
+        setActiveConversationId(convId);
+      } else if (currentHistory.length === 0 && cleanText) {
+        // Rename empty 'Percakapan Baru' using first user prompt
+        const subject = inferSubjectFromText(cleanText);
+        const title = buildConversationTitle(cleanText, mode);
+        const renamed = await updateAiConversationRecord(profile.id, convId, { title, subject, mode });
+        if (renamed) {
+          setConversations((prev) => prev.map((c) => (c.id === convId ? renamed : c)));
+        }
+      }
+
+      const userMsg = await appendAiMessageRecord(profile.id, convId, {
+        role: 'user',
+        content: cleanText || 'Tolong bimbing aku mengerjakan foto soal ini.',
+        imageUrl,
+      });
+
+      setMessagesByConv((prev) => ({
+        ...prev,
+        [convId]: [...(prev[convId] || []), userMsg],
+      }));
+
+      const aiReply = await generateAiTutorReply({
+        userText: cleanText,
+        imageDataUrl: imageUrl,
+        mode,
+        history: [...currentHistory, userMsg],
+        profile,
+      });
+
+      const aiMsg = await appendAiMessageRecord(profile.id, convId, {
+        role: 'ai',
+        stepLabel: aiReply.stepLabel,
+        content: aiReply.content,
+      });
+
+      setMessagesByConv((prev) => ({
+        ...prev,
+        [convId]: [...(prev[convId] || []), aiMsg],
+      }));
+
+      const nextPts = await deductAiPointsRecord(profile.id, 5);
+      setProfileState((p) => ({ ...p, aiPoints: nextPts }));
+
+      return {
+        conversationId: convId,
+        suggestions: aiReply.suggestions || [],
+      };
+    },
+    [messagesByConv, profile]
+  );
+
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
   }, []);
@@ -214,11 +376,15 @@ export function LenteraProvider({ children }) {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
   }, []);
 
-  const homeSummary = useMemo(() => computeHomeSummary(tasks, sessions), [tasks, sessions]);
+  const homeSummary = useMemo(
+    () => computeHomeSummary(tasks, sessions, schedules),
+    [tasks, sessions, schedules]
+  );
 
   const value = useMemo(
     () => ({
       isSupabaseConfigured,
+      isGeminiConfigured,
       authReady,
       isAuthenticated,
       profile,
@@ -227,6 +393,10 @@ export function LenteraProvider({ children }) {
       schedules,
       sessions,
       notifications,
+      conversations,
+      messagesByConv,
+      activeConversationId,
+      setActiveConversationId,
       markAllNotificationsRead,
       markNotificationRead,
       homeSummary,
@@ -236,11 +406,19 @@ export function LenteraProvider({ children }) {
       resetPassword,
       logout,
       addTask,
+      editTask,
       updateTaskProgress,
       completeTask,
       archiveTask,
       deleteTask,
       addSchedule,
+      editSchedule,
+      toggleScheduleDone,
+      deleteSchedule,
+      startNewConversation,
+      changeConversationMode,
+      deleteConversation,
+      sendAiMessage,
     }),
     [
       authReady,
@@ -251,6 +429,9 @@ export function LenteraProvider({ children }) {
       schedules,
       sessions,
       notifications,
+      conversations,
+      messagesByConv,
+      activeConversationId,
       markAllNotificationsRead,
       markNotificationRead,
       homeSummary,
@@ -260,11 +441,19 @@ export function LenteraProvider({ children }) {
       resetPassword,
       logout,
       addTask,
+      editTask,
       updateTaskProgress,
       completeTask,
       archiveTask,
       deleteTask,
       addSchedule,
+      editSchedule,
+      toggleScheduleDone,
+      deleteSchedule,
+      startNewConversation,
+      changeConversationMode,
+      deleteConversation,
+      sendAiMessage,
     ]
   );
 

@@ -12,6 +12,10 @@ import {
   MoreHorizontal,
   ArrowRight,
   Upload,
+  CheckCircle2,
+  Trash2,
+  Edit3,
+  Bell,
 } from 'lucide-react';
 import { CubeWatermark, DonutChart, SparklineChart, staggerContainer, fadeUpItem } from '../../components/ui';
 import {
@@ -51,6 +55,7 @@ export function DesktopDashboard({ profile, homeSummary, events, onNavigate }) {
   ];
 
   const dayEvents = events.filter((e) => e.isoDate === selectedIso);
+  const todayReminders = homeSummary?.todayReminders || [];
 
   return (
     <div className="d-container">
@@ -64,6 +69,35 @@ export function DesktopDashboard({ profile, homeSummary, events, onNavigate }) {
           </p>
         </div>
       </div>
+
+      {todayReminders.length > 0 && (
+        <div
+          className="d-card-peach"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '14px 18px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Bell size={17} color="#E1560C" />
+            <div style={{ fontSize: 13 }}>
+              <strong style={{ color: 'var(--d-deep)' }}>Pengingat Hari Ini:</strong>{' '}
+              {todayReminders[0].title} ({todayReminders[0].time})
+              {todayReminders.length > 1 ? ` + ${todayReminders.length - 1} agenda lainnya` : ''}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('calendar')}
+            style={{ fontSize: 12, fontWeight: 800, color: 'var(--d-deep)', whiteSpace: 'nowrap' }}
+          >
+            Lihat Agenda →
+          </button>
+        </div>
+      )}
 
       <motion.div variants={staggerContainer} initial="hidden" animate="show" className="d-grid-2">
         {/* Left Column */}
@@ -274,7 +308,7 @@ export function DesktopDashboard({ profile, homeSummary, events, onNavigate }) {
 }
 
 /* ============ D. DESKTOP CALENDAR ============ */
-export function DesktopCalendar({ events, onNavigate }) {
+export function DesktopCalendar({ events, onToggleDone, onDeleteEvent, onConfirm, onToast, onNavigate }) {
   const now = new Date();
   const [viewYear, setViewYear] = useState(() => now.getFullYear());
   const [viewMonth, setViewMonth] = useState(() => now.getMonth());
@@ -404,26 +438,91 @@ export function DesktopCalendar({ events, onNavigate }) {
             dayEvents.map((ev) => {
               const c = COLOR_MAP[ev.color] || COLOR_MAP.orange;
               return (
-                <div key={ev.id} className="d-card-soft" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ width: 38, height: 38, borderRadius: 11, background: c.bg, color: '#fff', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                    <FileText size={16} />
-                  </div>
+                <div
+                  key={ev.id}
+                  className="d-card-soft"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    opacity: ev.isCompleted ? 0.65 : 1,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (onToggleDone) {
+                        await onToggleDone(ev.id, !ev.isCompleted);
+                        onToast?.(ev.isCompleted ? 'Agenda dibuka kembali' : 'Agenda ditandai selesai!');
+                      }
+                    }}
+                    title={ev.isCompleted ? 'Tandai belum selesai' : 'Tandai selesai'}
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 11,
+                      background: ev.isCompleted ? 'var(--d-mint)' : c.bg,
+                      color: '#fff',
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {ev.isCompleted ? <CheckCircle2 size={17} /> : <FileText size={16} />}
+                  </button>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 800 }}>{ev.title}</div>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 800,
+                        textDecoration: ev.isCompleted ? 'line-through' : 'none',
+                      }}
+                    >
+                      {ev.title}
+                    </div>
                     <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 1 }}>
                       {ev.time} • {ev.subtitle}
                     </div>
-                    <span className="d-pill peach" style={{ padding: '2px 8px', fontSize: 10, marginTop: 5 }}>
-                      {ev.category}
-                    </span>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 5 }}>
+                      <span className="d-pill peach" style={{ padding: '2px 8px', fontSize: 10 }}>
+                        {ev.category}
+                      </span>
+                      {ev.isCompleted && (
+                        <span className="d-pill mint" style={{ padding: '2px 8px', fontSize: 10 }}>
+                          Selesai
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(ev.target)}
-                    style={{ fontSize: 12, fontWeight: 800, color: 'var(--d-primary)' }}
-                  >
-                    Buka
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('reminder', { editItem: ev })}
+                      style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--d-primary)' }}
+                      title="Edit agenda"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onConfirm?.({
+                          title: 'Hapus Agenda?',
+                          message: `Hapus "${ev.title}" dari Kalender Belajar secara permanen?`,
+                          confirmLabel: 'Hapus',
+                          danger: true,
+                          onConfirm: async () => {
+                            await onDeleteEvent?.(ev.id);
+                            onToast?.('Agenda dihapus dari Kalender');
+                          },
+                        })
+                      }
+                      style={{ color: 'var(--d-danger)', display: 'grid', placeItems: 'center' }}
+                      aria-label="Hapus agenda"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               );
             })
@@ -444,36 +543,93 @@ export function DesktopCalendar({ events, onNavigate }) {
 }
 
 /* ============ E. DESKTOP REMINDER ============ */
-export function DesktopReminder({ params, events, onAddEvent, onToast, onNavigate }) {
-  const [category, setCategory] = useState('Tugas');
-  const [title, setTitle] = useState('');
-  const [notes, setNotes] = useState('');
-  const [isoDate, setIsoDate] = useState(() => params?.isoDate || getTodayIso());
-  const [startTime, setStartTime] = useState('19:00');
-  const [endTime, setEndTime] = useState('20:00');
-  const [subject, setSubject] = useState('Matematika');
-  const [repeat, setRepeat] = useState('Sekali');
-  const [remind, setRemind] = useState(true);
+export function DesktopReminder({
+  params,
+  events,
+  onAddEvent,
+  onEditEvent,
+  onToggleDone,
+  onDeleteEvent,
+  onConfirm,
+  onToast,
+  onNavigate,
+}) {
+  const initialEdit = params?.editItem || null;
+  const [editingId, setEditingId] = useState(() => initialEdit?.id || null);
+  const [category, setCategory] = useState(() => initialEdit?.category || 'Tugas');
+  const [title, setTitle] = useState(() => initialEdit?.title || '');
+  const [notes, setNotes] = useState(() => initialEdit?.subtitle || '');
+  const [isoDate, setIsoDate] = useState(() => initialEdit?.isoDate || params?.isoDate || getTodayIso());
+  const [startTime, setStartTime] = useState(() => initialEdit?.startTime || '19:00');
+  const [endTime, setEndTime] = useState(() => initialEdit?.endTime || '20:00');
+  const [subject, setSubject] = useState(() => initialEdit?.subject || 'Matematika');
+  const [repeat, setRepeat] = useState(() => initialEdit?.repeat || 'Sekali');
+  const [remind, setRemind] = useState(() => initialEdit?.remindBefore ?? true);
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = (e) => {
-    e.preventDefault();
-    const fmtStart = startTime.replace(':', '.');
-    const fmtEnd = endTime.replace(':', '.');
-    onAddEvent({
-      isoDate,
-      date: formatShortDate(isoDate),
-      title: title.trim() || `${category} ${subject}`,
-      time: `${fmtStart} - ${fmtEnd}`,
-      subtitle: notes.trim() || subject,
-      category,
-      repeat,
-      subject,
-      color: category === 'Latihan' ? 'purple' : category === 'Materi' ? 'blue' : category === 'Ujian' ? 'amber' : 'orange',
-      target: 'guided',
-    });
+  const loadForEdit = (ev) => {
+    setEditingId(ev.id);
+    setCategory(ev.category || 'Tugas');
+    setTitle(ev.title || '');
+    setNotes(ev.subtitle || '');
+    setIsoDate(ev.isoDate || getTodayIso());
+    setStartTime(ev.startTime || '19:00');
+    setEndTime(ev.endTime || '20:00');
+    setSubject(ev.subject || 'Matematika');
+    setRepeat(ev.repeat || 'Sekali');
+    setRemind(ev.remindBefore ?? true);
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
     setTitle('');
     setNotes('');
-    onToast(`Pengingat untuk ${formatShortDate(isoDate)} tersimpan ke Kalender!`);
+    setIsoDate(getTodayIso());
+    setStartTime('19:00');
+    setEndTime('20:00');
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const fmtStart = startTime.replace(':', '.');
+      const fmtEnd = endTime.replace(':', '.');
+      const payload = {
+        isoDate,
+        date: formatShortDate(isoDate),
+        startTime,
+        endTime,
+        title: title.trim() || `${category} ${subject}`,
+        time: `${fmtStart} - ${fmtEnd}`,
+        subtitle: notes.trim() || subject,
+        category,
+        repeat,
+        subject,
+        remindBefore: remind,
+        color:
+          category === 'Latihan'
+            ? 'purple'
+            : category === 'Materi'
+              ? 'blue'
+              : category === 'Ujian'
+                ? 'amber'
+                : 'orange',
+        target: 'guided',
+      };
+      if (editingId && onEditEvent) {
+        await onEditEvent(editingId, payload);
+        onToast('Perubahan pengingat berhasil disimpan!');
+      } else {
+        await onAddEvent(payload);
+        onToast(`Pengingat untuk ${formatShortDate(isoDate)} tersimpan ke Kalender!`);
+      }
+      resetForm();
+    } catch (err) {
+      onToast(err.message || 'Gagal menyimpan pengingat');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -552,16 +708,30 @@ export function DesktopReminder({ params, events, onAddEvent, onToast, onNavigat
             </button>
           </div>
 
-          <button type="submit" className="d-btn-primary" style={{ width: '100%' }}>
-            Simpan pengingat
-          </button>
+          <div style={{ display: 'flex', gap: 10 }}>
+            {editingId && (
+              <button type="button" className="d-btn-secondary" style={{ flex: 1 }} onClick={resetForm}>
+                Batal Edit
+              </button>
+            )}
+            <button type="submit" className="d-btn-primary" style={{ flex: 2, width: '100%' }} disabled={saving}>
+              {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan Pengingat' : 'Simpan pengingat'}
+            </button>
+          </div>
         </form>
 
         {/* Right Active Reminders List */}
         <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div>
-            <h2 className="d-section-title">Daftar Pengingat Aktif ({events.length})</h2>
-            <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>Tersinkronisasi otomatis dengan Kalender Belajar</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h2 className="d-section-title">Daftar Pengingat ({events.length})</h2>
+              <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>Tersinkronisasi otomatis dengan Kalender Belajar</p>
+            </div>
+            {events.length > 0 && (
+              <button type="button" onClick={() => onNavigate('calendar')} style={{ fontSize: 12, fontWeight: 700, color: 'var(--d-primary)' }}>
+                Buka Kalender
+              </button>
+            )}
           </div>
           {events.length === 0 ? (
             <div className="d-card-soft" style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--d-muted)', fontSize: 12.5 }}>
@@ -569,20 +739,74 @@ export function DesktopReminder({ params, events, onAddEvent, onToast, onNavigat
             </div>
           ) : (
             events.map((ev) => (
-              <div key={ev.id} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div>
+              <div
+                key={ev.id}
+                className="d-card-soft"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  opacity: ev.isCompleted ? 0.65 : 1,
+                  borderColor: editingId === ev.id ? 'var(--d-primary)' : undefined,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
                     <span className="d-pill peach" style={{ padding: '2px 8px', fontSize: 10 }}>{ev.category}</span>
                     <span style={{ fontSize: 10.5, color: 'var(--d-muted)', fontWeight: 600 }}>{ev.repeat}</span>
+                    {ev.isCompleted && (
+                      <span className="d-pill mint" style={{ padding: '2px 8px', fontSize: 10 }}>Selesai</span>
+                    )}
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 800 }}>{ev.title}</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, textDecoration: ev.isCompleted ? 'line-through' : 'none' }}>
+                    {ev.title}
+                  </div>
                   <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 1 }}>
                     {ev.date} • {ev.time} ({ev.subject})
                   </div>
                 </div>
-                <button type="button" onClick={() => onNavigate('calendar')} style={{ fontSize: 12, fontWeight: 700, color: 'var(--d-primary)' }}>
-                  Lihat
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onToggleDone?.(ev.id, !ev.isCompleted);
+                      onToast(ev.isCompleted ? 'Pengingat diaktifkan kembali' : 'Pengingat selesai!');
+                    }}
+                    title={ev.isCompleted ? 'Aktifkan lagi' : 'Tandai selesai'}
+                    style={{ color: ev.isCompleted ? 'var(--d-mint)' : 'var(--d-muted)', display: 'grid', placeItems: 'center' }}
+                  >
+                    <CheckCircle2 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => loadForEdit(ev)}
+                    title="Edit pengingat"
+                    style={{ color: 'var(--d-primary)', display: 'grid', placeItems: 'center' }}
+                  >
+                    <Edit3 size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onConfirm?.({
+                        title: 'Hapus Pengingat?',
+                        message: `Hapus pengingat "${ev.title}" dari database?`,
+                        confirmLabel: 'Hapus',
+                        danger: true,
+                        onConfirm: async () => {
+                          await onDeleteEvent?.(ev.id);
+                          if (editingId === ev.id) resetForm();
+                          onToast('Pengingat dihapus');
+                        },
+                      })
+                    }
+                    title="Hapus pengingat"
+                    style={{ color: 'var(--d-danger)', display: 'grid', placeItems: 'center' }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -596,6 +820,7 @@ export function DesktopReminder({ params, events, onAddEvent, onToast, onNavigat
 export function DesktopMyTasks({
   tasks,
   onAddTask,
+  onEditTask,
   onUpdateProgress,
   onArchiveTask,
   onDeleteTask,
@@ -609,13 +834,32 @@ export function DesktopMyTasks({
   const [subjectFilter, setSubjectFilter] = useState('Semua');
   const [openMenuId, setOpenMenuId] = useState(null);
 
-  // Modal Tambah Tugas Baru
+  // Modal Tambah / Edit Tugas
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState(null);
   const [newTitle, setNewTitle] = useState('');
   const [newSubject, setNewSubject] = useState('Matematika');
   const [newDesc, setNewDesc] = useState('');
   const [newProgress, setNewProgress] = useState(0);
   const [savingTask, setSavingTask] = useState(false);
+
+  const openCreateModal = () => {
+    setEditingTaskId(null);
+    setNewTitle('');
+    setNewSubject('Matematika');
+    setNewDesc('');
+    setNewProgress(0);
+    setShowAddModal(true);
+  };
+
+  const openEditModal = (t) => {
+    setEditingTaskId(t.id);
+    setNewTitle(t.title);
+    setNewSubject(t.subject || 'Matematika');
+    setNewDesc(t.desc || '');
+    setNewProgress(Number(t.progress || 0));
+    setShowAddModal(true);
+  };
 
   const counts = {
     all: tasks.filter((t) => t.statusTab !== 'archived').length,
@@ -651,19 +895,30 @@ export function DesktopMyTasks({
     if (!newTitle.trim()) return;
     setSavingTask(true);
     try {
-      await onAddTask({
-        title: newTitle.trim(),
-        subject: newSubject,
-        desc: newDesc.trim(),
-        progress: Number(newProgress) || 0,
-      });
+      if (editingTaskId && onEditTask) {
+        await onEditTask(editingTaskId, {
+          title: newTitle.trim(),
+          subject: newSubject,
+          desc: newDesc.trim(),
+          progress: Number(newProgress) || 0,
+        });
+        onToast('Perubahan tugas berhasil disimpan!');
+      } else {
+        await onAddTask({
+          title: newTitle.trim(),
+          subject: newSubject,
+          desc: newDesc.trim(),
+          progress: Number(newProgress) || 0,
+        });
+        onToast('Tugas baru berhasil disimpan ke database!');
+      }
+      setEditingTaskId(null);
       setNewTitle('');
       setNewDesc('');
       setNewProgress(0);
       setShowAddModal(false);
-      onToast('Tugas baru berhasil disimpan ke database!');
     } catch (err) {
-      onToast(err.message || 'Gagal menambah tugas');
+      onToast(err.message || 'Gagal menyimpan tugas');
     } finally {
       setSavingTask(false);
     }
@@ -679,7 +934,7 @@ export function DesktopMyTasks({
           <p className="d-hero-sub">Kelola seluruh foto tugas, status bimbingan AI, arsip, dan penghapusan aman</p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="d-btn-white" onClick={() => setShowAddModal(true)}>
+          <button type="button" className="d-btn-white" onClick={openCreateModal}>
             <Plus size={15} /> Tambah Tugas
           </button>
           <button type="button" className="d-btn-white" onClick={() => onNavigate('upload')}>
@@ -807,8 +1062,28 @@ export function DesktopMyTasks({
                       boxShadow: '0 14px 32px rgba(72,36,17,0.16)',
                     }}
                   >
-                    <button type="button" onClick={() => { setOpenMenuId(null); onNavigate(t.target); }} style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700 }}>
-                      Lanjutkan belajar
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onNavigate('chat', {
+                          taskId: t.id,
+                          initial: `Bimbing aku mengerjakan tugas ${t.subject}: ${t.title}. ${t.desc || ''}`,
+                        });
+                      }}
+                      style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700 }}
+                    >
+                      Bahas di AI Tutor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        openEditModal(t);
+                      }}
+                      style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700 }}
+                    >
+                      Edit tugas
                     </button>
                     {t.statusTab !== 'done' && t.statusTab !== 'archived' && (
                       <button
@@ -948,7 +1223,9 @@ export function DesktopMyTasks({
               className="d-modal-card"
               style={{ maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 14 }}
             >
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Tambah Tugas Baru</h3>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                {editingTaskId ? 'Edit Tugas' : 'Tambah Tugas Baru'}
+              </h3>
               <div>
                 <label className="d-label" htmlFor="nt-title">Judul Tugas</label>
                 <input

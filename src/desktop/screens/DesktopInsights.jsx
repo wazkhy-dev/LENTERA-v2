@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, ArrowRight, LogOut } from 'lucide-react';
 import { CubeWatermark } from '../../components/ui';
 import { getDayShortLabel, formatShortDate } from '../../utils/dateUtils';
+import { EDUCATION_LEVELS, GRADES_BY_LEVEL } from '../../data/mockData';
 
 /* ============ N. DESKTOP LEARNING PROGRESS ============ */
 export function DesktopProgress({ tasks = [], sessions = [], homeSummary, onNavigate }) {
@@ -382,11 +383,36 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
           <div className="d-grid-even" style={{ gap: 12 }}>
             <div>
               <label className="d-label" htmlFor="dp-level">Jenjang Pendidikan</label>
-              <input id="dp-level" className="d-input" value={level} onChange={(e) => setLevel(e.target.value)} />
+              <select
+                id="dp-level"
+                className="d-input"
+                value={GRADES_BY_LEVEL[level] ? level : 'SMA / SMK'}
+                onChange={(e) => {
+                  const nextLv = e.target.value;
+                  const nextList = GRADES_BY_LEVEL[nextLv] || GRADES_BY_LEVEL['SMA / SMK'];
+                  setLevel(nextLv);
+                  if (!nextList.includes(kelas)) setKelas(nextList[0]);
+                }}
+              >
+                {EDUCATION_LEVELS.map((lv) => (
+                  <option key={lv} value={lv}>{lv}</option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className="d-label" htmlFor="dp-kelas">Kelas / Tingkat</label>
-              <input id="dp-kelas" className="d-input" value={kelas} onChange={(e) => setKelas(e.target.value)} />
+              <label className="d-label" htmlFor="dp-kelas">
+                {level === 'Mahasiswa' ? 'Semester Kuliah' : 'Kelas / Tingkat'}
+              </label>
+              <select
+                id="dp-kelas"
+                className="d-input"
+                value={kelas}
+                onChange={(e) => setKelas(e.target.value)}
+              >
+                {(GRADES_BY_LEVEL[level] || GRADES_BY_LEVEL['SMA / SMK']).map((gr) => (
+                  <option key={gr} value={gr}>{gr}</option>
+                ))}
+              </select>
             </div>
           </div>
 

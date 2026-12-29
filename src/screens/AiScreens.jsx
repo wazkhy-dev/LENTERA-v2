@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   RotateCcw,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import {
   AiOrb,
@@ -18,14 +19,48 @@ import {
   staggerContainer,
   fadeUpItem,
 } from '../components/ui';
-import { INITIAL_CHAT_MESSAGES } from '../data/mockData';
+import { useLentera } from '../context/LenteraContext';
+import { inferSubjectFromText } from '../services/aiTutorEngine';
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Gagal membaca gambar'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
+  const {
+    conversations,
+    setActiveConversationId,
+    startNewConversation,
+    deleteConversation,
+  } = useLentera();
   const [prompt, setPrompt] = useState('');
+
+  const openChat = async ({ initial = '', tab = 'Bimbing', convId = null } = {}) => {
+    if (convId) {
+      setActiveConversationId(convId);
+      onNavigate('chat', { params: { convId } });
+      return;
+    }
+    if (!initial) {
+      const created = await startNewConversation({ title: `Sesi ${tab} Baru`, mode: tab });
+      onNavigate('chat', { params: { convId: created.id, tab } });
+      return;
+    }
+    onNavigate('chat', { params: { initial, tab, forceNew: true } });
+  };
 
   const handleSend = (e) => {
     e.preventDefault();
-    onNavigate('chat', { params: prompt.trim() ? { initial: prompt.trim() } : {} });
+    if (!prompt.trim()) {
+      openChat({ tab: 'Bimbing' });
+      return;
+    }
+    openChat({ initial: prompt.trim(), tab: 'Bimbing' });
   };
 
   return (
@@ -51,7 +86,7 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
         style={{ gap: 14 }}
       >
         <motion.div variants={fadeUpItem} style={{ textAlign: 'center', paddingTop: 6 }}>
-          <AiOrb onClick={() => onNavigate('chat')} />
+          <AiOrb onClick={() => openChat({ tab: 'Bimbing' })} />
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--orange-500)', marginTop: 10 }}>
             Halo, {profile.name}
           </div>
@@ -64,7 +99,7 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
           <motion.button
             type="button"
             whileTap={{ scale: 0.96 }}
-            onClick={() => onNavigate('chat', { params: { tab: 'Bimbing' } })}
+            onClick={() => openChat({ tab: 'Bimbing' })}
             className="card"
             style={{ textAlign: 'left', padding: '14px 13px' }}
           >
@@ -80,7 +115,7 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
           <motion.button
             type="button"
             whileTap={{ scale: 0.96 }}
-            onClick={() => onNavigate('chat', { params: { tab: 'Konsep' } })}
+            onClick={() => openChat({ tab: 'Konsep' })}
             className="card"
             style={{ textAlign: 'left', padding: '14px 13px' }}
           >
@@ -96,43 +131,51 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
 
         <motion.div variants={fadeUpItem}>
           <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 8, paddingLeft: 2 }}>
-            Riwayat percakapan terakhir
+            Riwayat percakapan ({conversations.length})
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.985 }}
-              onClick={() => onNavigate('chat')}
-              className="card"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 13px', textAlign: 'left' }}
-            >
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 800 }}>Persamaan Linear 3x + 6 = 24</div>
-                <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>Matematika • Langkah 2 dari 3</div>
-              </div>
-              <span className="pill-btn peach">Lanjutkan</span>
-            </motion.button>
-
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.985 }}
-              onClick={() => onNavigate('chat')}
-              className="card"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 13px', textAlign: 'left' }}
-            >
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 800 }}>Konsep Hukum II Newton</div>
-                <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>Fisika • Selesai dipelajari</div>
-              </div>
-            </motion.button>
-          </div>
+          {conversations.length === 0 ? (
+            <div className="card" style={{ textAlign: 'center', padding: '16px 14px', fontSize: 11.5, color: 'var(--muted)' }}>
+              Belum ada riwayat percakapan. Ketik soal pertamamu di bawah!
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {conversations.slice(0, 3).map((c) => (
+                <div
+                  key={c.id}
+                  className="card"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 13px', gap: 8 }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openChat({ convId: c.id })}
+                    style={{ textAlign: 'left', flex: 1, minWidth: 0 }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {c.title}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>
+                      {c.subject} • Mode {c.mode}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteConversation(c.id)}
+                    style={{ color: 'var(--danger)', padding: 4 }}
+                    aria-label="Hapus chat"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </motion.div>
 
         <motion.div variants={fadeUpItem}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 700, marginBottom: 8, padding: '0 2px' }}>
-            <span style={{ color: 'var(--ink)' }}>200 Poin belajar tersisa</span>
-            <button type="button" onClick={() => onToast('Fitur Upgrade akan segera hadir!')} style={{ color: 'var(--orange-500)' }}>
-              Upgrade
+            <span style={{ color: 'var(--ink)' }}>{profile.aiPoints ?? 200} Poin belajar tersisa</span>
+            <button type="button" onClick={() => onNavigate('upload')} style={{ color: 'var(--orange-500)' }}>
+              Unggah Tugas →
             </button>
           </div>
 
@@ -140,7 +183,7 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
             <input
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Tanya materi atau unggah foto soalmu..."
+              placeholder="Ketik soal (misal: 2x + 5 = 17) atau tanya materi..."
               style={{
                 width: '100%',
                 border: 0,
@@ -186,61 +229,68 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
 }
 
 export function AiChatScreen({ onNavigate, onBack, params }) {
-  const [tab, setTab] = useState(params?.tab || 'Bimbing');
-  const [messages, setMessages] = useState(INITIAL_CHAT_MESSAGES);
+  const {
+    profile,
+    conversations,
+    messagesByConv,
+    activeConversationId,
+    changeConversationMode,
+    sendAiMessage,
+  } = useLentera();
+
+  const currentConvId = params?.forceNew ? null : params?.convId || activeConversationId;
+  const activeConv = conversations.find((c) => c.id === currentConvId) || null;
+  const messages = activeConv ? messagesByConv[activeConv.id] || [] : [];
+
+  const [tab, setTab] = useState(params?.tab || activeConv?.mode || 'Bimbing');
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState(false);
+  const [quickReplies, setQuickReplies] = useState([
+    'Beri petunjuk langkah 1',
+    'Jelaskan konsepnya',
+    'Contoh soal',
+  ]);
   const scrollRef = useRef(null);
   const sentInitialRef = useRef(false);
 
   const tabs = ['Bimbing', 'Konsep', 'Latihan', 'Review'];
-  const quickReplies = ['Bagi kedua ruas dengan 3', 'x = 6', 'Beri petunjuk'];
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, typing]);
+  }, [messages.length, typing]);
 
-  const sendMessage = (text) => {
-    const clean = text.trim();
+  const sendMessage = async (text, forceConvId = activeConv?.id || null) => {
+    const clean = String(text || '').trim();
     if (!clean) return;
-    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: clean }]);
     setDraft('');
     setTyping(true);
-
-    setTimeout(() => {
-      let reply = {
-        step: 'Langkah 3',
-        text: 'Tepat sekali! Jika kedua ruas dibagi 3, maka 3x ÷ 3 = x dan 18 ÷ 3 = 6. Jadi x = 6. Mau lanjut soal evaluasi?',
-      };
-      if (clean.toLowerCase().includes('petunjuk')) {
-        reply = {
-          step: 'Petunjuk',
-          text: 'Lihat angka di depan x (yaitu 3). Operasi invers dari perkalian adalah pembagian. Coba bagi kedua ruas dengan 3!',
-        };
-      } else if (clean.toLowerCase() === 'x = 6') {
-        reply = {
-          step: 'Hebat!',
-          text: 'Benar banget, x = 6! Cek balik: 3(6) + 6 = 18 + 6 = 24. Pemahamanmu sudah mantap!',
-        };
-      } else if (clean.toLowerCase().includes('3x + 7')) {
-        reply = {
-          step: 'Langkah 1',
-          text: 'Siap! Pada 3x + 7 = 22, langkah pertama apa yang perlu kita lakukan supaya +7 hilang dari ruas kiri?',
-        };
+    try {
+      const res = await sendAiMessage({
+        conversationId: forceConvId,
+        text: clean,
+        mode: tab,
+      });
+      if (res?.suggestions?.length) {
+        setQuickReplies(res.suggestions);
       }
-      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'ai', ...reply }]);
+    } finally {
       setTyping(false);
-    }, 950);
+    }
   };
 
   useEffect(() => {
     if (params?.initial && !sentInitialRef.current) {
       sentInitialRef.current = true;
-      sendMessage(params.initial);
+      sendMessage(params.initial, params.forceNew ? null : activeConv?.id || null);
     }
   }, [params?.initial]);
+
+  const handleTabChange = (nextTab) => {
+    setTab(nextTab);
+    if (activeConv) changeConversationMode(activeConv.id, nextTab);
+  };
 
   return (
     <div className="screen" style={{ background: 'var(--orange-50)' }}>
@@ -248,9 +298,13 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
       <div style={{ background: '#fff', padding: '16px 16px 12px', borderBottom: '1px solid rgba(238,94,20,0.08)', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <BackButton onClick={() => onBack('ai-home')} />
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 14.5, fontWeight: 800 }}>Tanya AI</div>
-            <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>Siap membimbing langkah belajarmu</div>
+          <div style={{ textAlign: 'center', maxWidth: 230 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {activeConv ? activeConv.title : 'Tanya AI'}
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+              Sisa {profile.aiPoints ?? 200} poin belajar
+            </div>
           </div>
           <div style={{ width: 34 }} />
         </div>
@@ -262,7 +316,7 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
               <button
                 key={t}
                 type="button"
-                onClick={() => setTab(t)}
+                onClick={() => handleTabChange(t)}
                 style={{
                   position: 'relative',
                   padding: '7px 4px',
@@ -306,104 +360,145 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
           gap: 12,
         }}
       >
+        {messages.length === 0 && !typing && (
+          <div className="card" style={{ textAlign: 'center', margin: 'auto 0', padding: '20px 14px', fontSize: 11.5, color: 'var(--muted)' }}>
+            Ketik soal atau konsep yang ingin kamu tanyakan di bawah untuk memulai sesi <strong>{tab}</strong>.
+          </div>
+        )}
+
         <AnimatePresence initial={false}>
-          {messages.map((m) => (
-            <motion.div
-              key={m.id}
-              initial={{ opacity: 0, y: 12, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start',
-                gap: 8,
-              }}
-            >
-              {m.role === 'ai' && (
-                <div
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: '50%',
-                    background: 'var(--grad-orb)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                    marginTop: 4,
-                  }}
-                >
-                  <SparkleIcon size={14} />
-                </div>
-              )}
-              <div
+          {messages.map((m) => {
+            const isUser = m.role === 'user';
+            const hasImg = Boolean(m.imageUrl);
+            return (
+              <motion.div
+                key={m.id}
+                initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 28 }}
                 style={{
-                  maxWidth: '78%',
-                  padding: m.role === 'user' ? '10px 14px' : '11px 14px',
-                  borderRadius: m.role === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-                  background: m.role === 'user' ? 'var(--grad-btn)' : '#fff',
-                  color: m.role === 'user' ? '#fff' : 'var(--ink)',
-                  fontSize: 12,
-                  lineHeight: 1.45,
-                  fontWeight: m.role === 'user' ? 700 : 600,
-                  boxShadow: m.role === 'user' ? 'var(--shadow-orange-sm)' : 'var(--shadow-card)',
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  justifyContent: isUser ? 'flex-end' : 'flex-start',
+                  gap: 8,
                 }}
               >
-                {m.step && (
-                  <span className="tag-pill peach" style={{ marginBottom: 6, fontSize: 10 }}>
-                    {m.step}
-                  </span>
+                {!isUser && (
+                  <div
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: '50%',
+                      background: 'var(--grad-orb)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0,
+                      marginBottom: 2,
+                      boxShadow: '0 4px 10px rgba(225, 86, 12, 0.28)',
+                    }}
+                  >
+                    <SparkleIcon size={14} />
+                  </div>
                 )}
-                <div>{m.text}</div>
-              </div>
-              {m.role === 'user' && (
                 <div
                   style={{
-                    width: 24,
-                    height: 24,
-                    borderRadius: '50%',
-                    background: 'var(--orange-150)',
-                    color: 'var(--orange-600)',
-                    fontSize: 10,
-                    fontWeight: 800,
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                    marginTop: 6,
+                    width: hasImg ? 236 : 'auto',
+                    maxWidth: '78%',
+                    padding: hasImg ? 8 : isUser ? '10px 14px' : '11px 14px',
+                    borderRadius: isUser ? '18px 18px 5px 18px' : '18px 18px 18px 5px',
+                    background: isUser ? 'var(--grad-btn)' : '#fff',
+                    color: isUser ? '#fff' : 'var(--ink)',
+                    border: isUser ? '1px solid rgba(255,255,255,0.18)' : '1px solid rgba(238, 94, 20, 0.13)',
+                    fontSize: 12,
+                    lineHeight: 1.45,
+                    fontWeight: isUser ? 700 : 600,
+                    boxShadow: isUser
+                      ? '0 10px 22px -4px rgba(225, 86, 12, 0.36), 0 3px 8px -2px rgba(72, 36, 17, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.22)'
+                      : '0 9px 22px -4px rgba(72, 36, 17, 0.12), 0 3px 7px -2px rgba(72, 36, 17, 0.06)',
+                    whiteSpace: 'pre-line',
                   }}
                 >
-                  R
+                  {m.step && (
+                    <span className="tag-pill peach" style={{ marginBottom: 6, fontSize: 10 }}>
+                      {m.step}
+                    </span>
+                  )}
+                  {hasImg && (
+                    <div
+                      style={{
+                        width: '100%',
+                        aspectRatio: '16 / 11',
+                        borderRadius: 11,
+                        overflow: 'hidden',
+                        background: 'rgba(0,0,0,0.14)',
+                        border: isUser ? '1.5px solid rgba(255,255,255,0.26)' : '1px solid var(--line)',
+                        boxShadow: '0 4px 10px rgba(0,0,0,0.14)',
+                      }}
+                    >
+                      <img
+                        src={m.imageUrl}
+                        alt="Soal"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    </div>
+                  )}
+                  {m.text && (
+                    <div style={hasImg ? { padding: '7px 3px 2px', wordBreak: 'break-word' } : undefined}>
+                      {m.text}
+                    </div>
+                  )}
                 </div>
-              )}
-            </motion.div>
-          ))}
+                {isUser && (
+                  <div
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: '50%',
+                      background: 'var(--orange-150)',
+                      color: 'var(--orange-600)',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0,
+                      marginBottom: 2,
+                      boxShadow: '0 3px 8px rgba(72, 36, 17, 0.08)',
+                    }}
+                  >
+                    {(profile.name || 'R').charAt(0).toUpperCase()}
+                  </div>
+                )}
+              </motion.div>
+            );
+          })}
         </AnimatePresence>
 
-        {/* Typing indicator */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            background: '#fff',
-            padding: '8px 12px',
-            borderRadius: 99,
-            alignSelf: 'flex-start',
-            marginLeft: 36,
-            boxShadow: 'var(--shadow-card)',
-          }}
-        >
-          <div className="typing-dots">
-            <span />
-            <span />
-            <span />
-          </div>
-          <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--muted)' }}>
-            {typing ? 'AI sedang menyusun bimbingan...' : 'AI siap membimbing...'}
-          </span>
-        </motion.div>
+        {typing && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              background: '#fff',
+              padding: '8px 12px',
+              borderRadius: 99,
+              alignSelf: 'flex-start',
+              marginLeft: 36,
+              boxShadow: 'var(--shadow-card)',
+            }}
+          >
+            <div className="typing-dots">
+              <span />
+              <span />
+              <span />
+            </div>
+            <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--muted)' }}>
+              AI sedang menyusun bimbingan...
+            </span>
+          </motion.div>
+        )}
       </div>
 
       {/* Quick Reply Chips + Input above bottom nav */}
@@ -415,6 +510,7 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
               type="button"
               whileTap={{ scale: 0.94 }}
               onClick={() => sendMessage(q)}
+              disabled={typing}
               style={{
                 whiteSpace: 'nowrap',
                 padding: '6px 11px',
@@ -443,7 +539,7 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Tulis jawabanmu atau unggah foto soal..."
+            placeholder="Tulis jawabanmu atau pertanyaan..."
             style={{ flex: 1, border: 0, background: 'transparent', fontSize: 12, outline: 'none', color: 'var(--ink)' }}
           />
           <button type="button" onClick={() => onNavigate('upload')} style={{ color: 'var(--orange-500)', display: 'grid', placeItems: 'center' }} aria-label="Foto soal">
@@ -452,6 +548,7 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
           <motion.button
             type="submit"
             whileTap={{ scale: 0.9 }}
+            disabled={typing}
             style={{
               width: 34,
               height: 34,
@@ -474,17 +571,40 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
 
 export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
   const [flash, setFlash] = useState(false);
+  const [imageUrl, setImageUrl] = useState(null);
+  const [title, setTitle] = useState('');
+  const fileRef = useRef(null);
 
-  const handleCapture = async () => {
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await readFileAsDataUrl(file);
+      setImageUrl(url);
+      if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, ''));
+      onToast('Gambar soal dimuat!');
+    } catch (err) {
+      onToast(err.message);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!imageUrl && !title.trim()) {
+      fileRef.current?.click();
+      return;
+    }
     setFlash(true);
+    const cleanTitle = title.trim() || 'Foto Soal Tugas';
+    const detectedSubject = inferSubjectFromText(cleanTitle);
     if (onAddTask) {
       try {
         await onAddTask({
-          title: 'Persamaan Linear 3x + 7 = 22',
-          subject: 'Matematika',
-          desc: 'Hasil pindai kamera • Tentukan nilai x beserta langkahnya.',
+          title: cleanTitle,
+          subject: detectedSubject,
+          desc: 'Diunggah dari Foto Tugas Mobile.',
           progress: 10,
-          target: 'analysis',
+          imageUrl,
+          target: 'chat',
         });
       } catch {
         // ignore offline errors
@@ -492,14 +612,20 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
     }
     setTimeout(() => {
       setFlash(false);
-      onToast('Soal dipindai & disimpan ke tugas!');
-      onNavigate('analysis');
-    }, 380);
+      onToast('Tugas disimpan & dibuka di Tanya AI!');
+      onNavigate('chat', {
+        params: {
+          initial: `Bimbing aku mengerjakan soal ini: ${cleanTitle}`,
+          forceNew: true,
+        },
+      });
+    }, 340);
   };
 
   return (
     <div className="screen" style={{ background: '#17120E', overflow: 'hidden' }}>
-      {/* Camera flash overlay */}
+      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleFile} />
+
       <AnimatePresence>
         {flash && (
           <motion.div
@@ -512,7 +638,6 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
         )}
       </AnimatePresence>
 
-      {/* Top White Header */}
       <div
         style={{
           background: 'var(--orange-50)',
@@ -529,102 +654,63 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
           <X size={18} />
         </button>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink)' }}>Foto Tugas</div>
-          <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>Foto soal untuk dibaca &amp; dibimbing bertahap</div>
+          <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink)' }}>Foto &amp; Input Tugas</div>
+          <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>Unggah foto atau ketik judul soalmu</div>
         </div>
         <div style={{ width: 34 }} />
       </div>
 
-      {/* Camera Viewfinder */}
-      <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '18px 22px' }}>
-        <div style={{ position: 'absolute', top: 14, left: 18, right: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span
-            style={{
-              background: 'rgba(255,255,255,0.12)',
-              color: '#FFE8D7',
-              padding: '6px 12px',
-              borderRadius: 99,
-              fontSize: 10.5,
-              fontWeight: 700,
-              backdropFilter: 'blur(6px)',
-            }}
-          >
-            Pastikan tulisan soal terang &amp; jelas
-          </span>
-          <button
-            type="button"
-            onClick={handleCapture}
-            className="pill-btn solid"
-            style={{ padding: '6px 14px' }}
-          >
-            Selesai
-          </button>
-        </div>
-
-        {/* Animated Scanner Frame */}
-        <div style={{ position: 'relative', width: '100%', maxWidth: 310, height: 290, display: 'grid', placeItems: 'center' }}>
-          {/* 4 orange corner brackets */}
+      <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '18px 22px', gap: 14 }}>
+        <div style={{ position: 'relative', width: '100%', maxWidth: 310, height: 240, display: 'grid', placeItems: 'center' }}>
           {[
             { top: 0, left: 0, borderTop: '3px solid #EE5E14', borderLeft: '3px solid #EE5E14', borderTopLeftRadius: 14 },
             { top: 0, right: 0, borderTop: '3px solid #EE5E14', borderRight: '3px solid #EE5E14', borderTopRightRadius: 14 },
             { bottom: 0, left: 0, borderBottom: '3px solid #EE5E14', borderLeft: '3px solid #EE5E14', borderBottomLeftRadius: 14 },
             { bottom: 0, right: 0, borderBottom: '3px solid #EE5E14', borderRight: '3px solid #EE5E14', borderBottomRightRadius: 14 },
           ].map((s, idx) => (
-            <motion.span
-              key={idx}
-              animate={{ opacity: [0.75, 1, 0.75] }}
-              transition={{ duration: 2, repeat: Infinity, delay: idx * 0.2 }}
-              style={{ position: 'absolute', width: 32, height: 32, ...s }}
-            />
+            <span key={idx} style={{ position: 'absolute', width: 28, height: 28, ...s }} />
           ))}
 
-          {/* Scanned Math Card */}
-          <motion.div
-            initial={{ scale: 0.94, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-            style={{
-              position: 'relative',
-              width: '86%',
-              background: '#fff',
-              borderRadius: 20,
-              padding: '18px 16px',
-              textAlign: 'center',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.45)',
-              overflow: 'hidden',
-            }}
-          >
-            <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '0.06em', color: 'var(--orange-500)', marginBottom: 4 }}>
-              SOAL MATEMATIKA • ALJABAR
+          {imageUrl ? (
+            <div style={{ position: 'relative', width: '86%', height: '84%', background: '#fff', borderRadius: 18, overflow: 'hidden', display: 'grid', placeItems: 'center' }}>
+              <img src={imageUrl} alt="Soal" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+              <div className="scan-line" />
             </div>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink)', marginBottom: 12 }}>
-              Tentukan nilai x beserta langkahnya:
-            </div>
-            <div
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
               style={{
-                background: 'var(--orange-100)',
-                borderRadius: 14,
-                padding: '14px 10px',
-                fontSize: 22,
-                fontWeight: 800,
-                color: 'var(--ink)',
-                letterSpacing: '0.02em',
-                marginBottom: 10,
+                width: '86%',
+                height: '82%',
+                borderRadius: 18,
+                border: '1.5px dashed rgba(255,232,215,0.35)',
+                color: '#FFE8D7',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                padding: 16,
               }}
             >
-              3x + 7 = 22
-            </div>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
-              Preview siap • Foto Ulang / Konfirmasi
-            </div>
+              <ImageIcon size={24} color="#FF7A2F" />
+              <span style={{ fontSize: 12, fontWeight: 700 }}>Ketuk untuk Pilih Foto Soal</span>
+            </button>
+          )}
+        </div>
 
-            {/* Laser Scan Line */}
-            <div className="scan-line" />
-          </motion.div>
+        <div style={{ width: '100%', maxWidth: 310 }}>
+          <input
+            className="input-pill"
+            placeholder="Tulis judul atau isi soal (opsional)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            style={{ height: 40, fontSize: 12 }}
+          />
         </div>
       </div>
 
-      {/* Bottom Shutter Sheet */}
       <div
         style={{
           background: 'var(--orange-50)',
@@ -638,7 +724,7 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', marginBottom: 12 }}>
           <button
             type="button"
-            onClick={handleCapture}
+            onClick={() => fileRef.current?.click()}
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: 'var(--ink)' }}
           >
             <span className="btn-icon-circle" style={{ width: 42, height: 42, borderRadius: 14 }}>
@@ -651,7 +737,7 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
             type="button"
             whileHover={{ scale: 1.07 }}
             whileTap={{ scale: 0.9 }}
-            onClick={handleCapture}
+            onClick={handleSave}
             style={{
               width: 64,
               height: 64,
@@ -662,27 +748,27 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
               placeItems: 'center',
               boxShadow: '0 10px 26px rgba(238, 94, 20, 0.45), 0 0 0 6px #FFE8D7',
             }}
-            aria-label="Ambil foto tugas"
+            aria-label="Simpan tugas"
           >
             <Plus size={28} strokeWidth={2.5} />
           </motion.button>
 
           <button
             type="button"
-            onClick={() => onToast('Siap memotret ulang soal')}
+            onClick={() => { setImageUrl(null); setTitle(''); }}
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: 'var(--ink)' }}
           >
             <span className="btn-icon-circle" style={{ width: 42, height: 42, borderRadius: 14 }}>
               <RotateCcw size={18} color="#EE5E14" />
             </span>
-            Ulangi
+            Reset
           </button>
         </div>
         <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--orange-500)', letterSpacing: '0.06em' }}>
-          FOTO TUGAS
+          SIMPAN &amp; BIMBING AI
         </div>
         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-          Ketuk untuk memotret atau konfirmasi unggahan
+          Ketuk tombol tengah untuk menyimpan soal &amp; mulai diskusi
         </div>
       </div>
     </div>
