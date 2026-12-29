@@ -1,28 +1,70 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, CheckSquare, Check } from 'lucide-react';
+import { Sparkles, CheckSquare, Check, Database } from 'lucide-react';
 import { CubeWatermark, GoogleLogo, SparkleIcon, staggerContainer, fadeUpItem } from '../../components/ui';
+import { useLentera } from '../../context/LenteraContext';
 
 export function DesktopLogin({ onNavigate, onToast }) {
-  const [email, setEmail] = useState('rezqa.student@gmail.com');
-  const [password, setPassword] = useState('••••••••••••');
+  const { isSupabaseConfigured, login, register, loginWithGoogle, resetPassword } = useLentera();
+
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState(isSupabaseConfigured ? '' : 'rezqa.student@gmail.com');
+  const [password, setPassword] = useState(isSupabaseConfigured ? '' : 'lentera123');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) {
-      setError('Username atau password belum sesuai. Periksa kembali.');
-      return;
-    }
     setError('');
     setLoading(true);
-    setTimeout(() => {
+    try {
+      if (mode === 'register') {
+        const res = await register({ name, username, email, password });
+        if (res?.needsEmailConfirm) {
+          onToast(`Cek inbox ${res.email} untuk verifikasi akun Supabase!`);
+          setMode('login');
+        } else {
+          onToast(`Akun ${name} berhasil dibuat! Yuk lengkapi profil.`);
+          onNavigate('onboarding');
+        }
+      } else {
+        const res = await login({ identifier: email, password });
+        onToast(`Selamat datang kembali, ${res?.profile?.name || 'Pelajar'}!`);
+        onNavigate('dashboard');
+      }
+    } catch (err) {
+      setError(err.message || 'Terjadi kesalahan autentikasi.');
+      setShakeKey((k) => k + 1);
+    } finally {
       setLoading(false);
-      onToast('Selamat datang kembali di LENTERA!');
-      onNavigate('dashboard');
-    }, 650);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError('');
+    try {
+      const res = await loginWithGoogle();
+      if (!res?.redirecting) {
+        onToast('Berhasil masuk dengan akun Google!');
+        onNavigate('dashboard');
+      }
+    } catch (err) {
+      setError(err.message || 'Gagal menghubungkan Google Sign-In');
+    }
+  };
+
+  const handleReset = async () => {
+    try {
+      const msg = await resetPassword(email);
+      onToast(msg);
+    } catch (err) {
+      setError(err.message);
+      setShakeKey((k) => k + 1);
+    }
   };
 
   return (
@@ -124,20 +166,62 @@ export function DesktopLogin({ onNavigate, onToast }) {
       {/* Right Clean White Login Card */}
       <div className="d-login-right">
         <motion.form
+          key={shakeKey}
           onSubmit={handleSubmit}
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
+          initial={shakeKey ? { x: 0 } : { opacity: 0, y: 18 }}
+          animate={shakeKey ? { x: [0, -10, 10, -7, 7, -3, 0] } : { opacity: 1, y: 0 }}
+          transition={shakeKey ? { duration: 0.42 } : { duration: 0.35 }}
           className="d-card"
           style={{ width: '100%', maxWidth: 440, padding: '34px 32px', borderRadius: 26 }}
         >
-          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--d-ink)' }}>Masuk ke Akun Lentera</h2>
-          <p style={{ margin: '5px 0 24px', fontSize: 12.5, color: 'var(--d-muted)' }}>
-            Gunakan akun pelajar atau masuk cepat dengan Google
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--d-ink)' }}>
+              {mode === 'register' ? 'Daftar Akun Pelajar' : 'Masuk ke Akun Lentera'}
+            </h2>
+            <span
+              className={`d-pill ${isSupabaseConfigured ? 'mint' : 'peach'}`}
+              style={{ fontSize: 10, padding: '4px 9px' }}
+              title={isSupabaseConfigured ? 'Terhubung ke Supabase Cloud' : 'Isi VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY di .env untuk konek ke Supabase Cloud'}
+            >
+              <Database size={11} />
+              {isSupabaseConfigured ? 'Supabase Aktif' : 'DB Lokal'}
+            </span>
+          </div>
+          <p style={{ margin: '4px 0 20px', fontSize: 12.5, color: 'var(--d-muted)' }}>
+            {mode === 'register'
+              ? 'Buat akun baru untuk menyimpan tugas & progres belajarmu'
+              : 'Gunakan akun pelajar atau masuk cepat dengan Google'}
           </p>
 
+          {mode === 'register' && (
+            <div className="d-grid-even" style={{ gap: 10, marginBottom: 14 }}>
+              <div>
+                <label className="d-label" htmlFor="d-reg-name">Nama Panggilan</label>
+                <input
+                  id="d-reg-name"
+                  className="d-input"
+                  value={name}
+                  onChange={(e) => { setName(e.target.value); setError(''); }}
+                  placeholder="Contoh: Rezqa"
+                />
+              </div>
+              <div>
+                <label className="d-label" htmlFor="d-reg-user">Username</label>
+                <input
+                  id="d-reg-user"
+                  className="d-input"
+                  value={username}
+                  onChange={(e) => { setUsername(e.target.value); setError(''); }}
+                  placeholder="rezqa11"
+                />
+              </div>
+            </div>
+          )}
+
           <div style={{ marginBottom: 16 }}>
-            <label className="d-label" htmlFor="d-login-email">Username atau Email</label>
+            <label className="d-label" htmlFor="d-login-email">
+              {mode === 'register' ? 'Email Pelajar' : 'Username atau Email'}
+            </label>
             <input
               id="d-login-email"
               className="d-input"
@@ -169,15 +253,18 @@ export function DesktopLogin({ onNavigate, onToast }) {
             </div>
           </div>
 
-          <div style={{ textAlign: 'right', marginBottom: 16 }}>
-            <button
-              type="button"
-              onClick={() => onToast('Tautan reset password dikirim ke email')}
-              style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--d-primary)' }}
-            >
-              Lupa password?
-            </button>
-          </div>
+          {mode === 'login' && (
+            <div style={{ textAlign: 'right', marginBottom: 16 }}>
+              <button
+                type="button"
+                onClick={handleReset}
+                style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--d-primary)' }}
+              >
+                Lupa password?
+              </button>
+            </div>
+          )}
+          {mode === 'register' && <div style={{ marginBottom: 16 }} />}
 
           {error && (
             <div
@@ -195,9 +282,35 @@ export function DesktopLogin({ onNavigate, onToast }) {
             </div>
           )}
 
-          <button type="submit" className="d-btn-primary" style={{ width: '100%' }} disabled={loading}>
-            {loading ? 'Memproses...' : 'Masuk Sekarang'}
-          </button>
+          <motion.button
+            type="submit"
+            whileHover={{ scale: 1.015 }}
+            whileTap={{ scale: 0.98 }}
+            className="d-btn-primary"
+            style={{ width: '100%' }}
+            disabled={loading}
+          >
+            {loading ? (
+              <>
+                <motion.span
+                  animate={{ rotate: 360 }}
+                  transition={{ repeat: Infinity, duration: 0.75, ease: 'linear' }}
+                  style={{
+                    width: 15,
+                    height: 15,
+                    borderRadius: '50%',
+                    border: '2px solid rgba(255,255,255,0.4)',
+                    borderTopColor: '#fff',
+                  }}
+                />
+                Memproses...
+              </>
+            ) : mode === 'register' ? (
+              'Daftar & Lanjut Onboarding'
+            ) : (
+              'Masuk Sekarang'
+            )}
+          </motion.button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0', fontSize: 11.5, color: 'var(--d-muted)', fontWeight: 600 }}>
             <span style={{ flex: 1, height: 1, background: 'var(--d-line)' }} />
@@ -207,10 +320,7 @@ export function DesktopLogin({ onNavigate, onToast }) {
 
           <button
             type="button"
-            onClick={() => {
-              onToast('Terhubung dengan Google OAuth');
-              onNavigate('dashboard');
-            }}
+            onClick={handleGoogle}
             className="d-btn-secondary"
             style={{ width: '100%', background: '#fff', color: 'var(--d-ink)', borderColor: 'var(--d-line)' }}
           >
@@ -218,15 +328,30 @@ export function DesktopLogin({ onNavigate, onToast }) {
             Lanjutkan dengan Google
           </button>
 
-          <p style={{ textAlign: 'center', margin: '22px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>
-            Belum punya akun?{' '}
-            <button
-              type="button"
-              onClick={() => onNavigate('onboarding')}
-              style={{ color: 'var(--d-primary)', fontWeight: 800 }}
-            >
-              Daftar &amp; Mulai Onboarding
-            </button>
+          <p style={{ textAlign: 'center', margin: '20px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>
+            {mode === 'register' ? (
+              <>
+                Sudah punya akun?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setMode('login'); setError(''); }}
+                  style={{ color: 'var(--d-primary)', fontWeight: 800 }}
+                >
+                  Masuk sekarang
+                </button>
+              </>
+            ) : (
+              <>
+                Belum punya akun?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setMode('register'); setError(''); }}
+                  style={{ color: 'var(--d-primary)', fontWeight: 800 }}
+                >
+                  Daftar &amp; Mulai Onboarding
+                </button>
+              </>
+            )}
           </p>
         </motion.form>
       </div>
@@ -267,9 +392,9 @@ export function DesktopOnboarding({ profile, setProfile, onNavigate, onToast }) 
           </button>
         </div>
 
-        <div className="d-grid-2">
+        <motion.div variants={staggerContainer} initial="hidden" animate="show" className="d-grid-2">
           {/* Left Form Card */}
-          <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <motion.div variants={fadeUpItem} className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
               <label className="d-label" htmlFor="ob-name">1. Nama Panggilan</label>
               <input
@@ -370,10 +495,10 @@ export function DesktopOnboarding({ profile, setProfile, onNavigate, onToast }) 
             <div style={{ fontSize: 11.5, color: 'var(--d-muted)' }}>
               Semua preferensi dapat diubah kapan saja di halaman Profil &amp; Pengaturan.
             </div>
-          </div>
+          </motion.div>
 
           {/* Right Live Profile Summary Card */}
-          <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 14, textAlign: 'center', padding: '26px 22px' }}>
+          <motion.div variants={fadeUpItem} className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 14, textAlign: 'center', padding: '26px 22px' }}>
             <div className="d-orb-wrap" style={{ width: 92, height: 92 }}>
               <div className="d-orb-ring" />
               <div className="d-orb" style={{ width: 68, height: 68 }}>
@@ -404,8 +529,10 @@ export function DesktopOnboarding({ profile, setProfile, onNavigate, onToast }) 
               </div>
             </div>
 
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
               className="d-btn-primary"
               style={{ width: '100%', marginTop: 8 }}
               onClick={() => {
@@ -414,9 +541,9 @@ export function DesktopOnboarding({ profile, setProfile, onNavigate, onToast }) 
               }}
             >
               Simpan dan mulai
-            </button>
-          </div>
-        </div>
+            </motion.button>
+          </motion.div>
+        </motion.div>
       </div>
     </div>
   );

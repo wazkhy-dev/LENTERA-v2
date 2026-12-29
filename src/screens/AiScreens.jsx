@@ -472,14 +472,27 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
   );
 }
 
-export function UploadTaskScreen({ onNavigate, onBack, onToast }) {
+export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
   const [flash, setFlash] = useState(false);
 
-  const handleCapture = () => {
+  const handleCapture = async () => {
     setFlash(true);
+    if (onAddTask) {
+      try {
+        await onAddTask({
+          title: 'Persamaan Linear 3x + 7 = 22',
+          subject: 'Matematika',
+          desc: 'Hasil pindai kamera • Tentukan nilai x beserta langkahnya.',
+          progress: 10,
+          target: 'analysis',
+        });
+      } catch {
+        // ignore offline errors
+      }
+    }
     setTimeout(() => {
       setFlash(false);
-      onToast('Soal berhasil dipindai 100%!');
+      onToast('Soal dipindai & disimpan ke tugas!');
       onNavigate('analysis');
     }, 380);
   };

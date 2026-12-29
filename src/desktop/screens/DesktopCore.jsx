@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText,
   Camera,
@@ -13,7 +13,17 @@ import {
   ArrowRight,
   Upload,
 } from 'lucide-react';
-import { CubeWatermark, DonutChart, SparklineChart } from '../../components/ui';
+import { CubeWatermark, DonutChart, SparklineChart, staggerContainer, fadeUpItem } from '../../components/ui';
+import {
+  getTodayIso,
+  formatLongHeaderDate,
+  getCurrentWeekStrip,
+  formatWeekStripTitle,
+  buildMonthGrid,
+  formatMonthYear,
+  formatFullScheduleDate,
+  formatShortDate,
+} from '../../utils/dateUtils';
 
 const COLOR_MAP = {
   orange: { bg: '#EE5E14', soft: '#FFE8D7' },
@@ -23,17 +33,15 @@ const COLOR_MAP = {
 };
 
 /* ============ C. DESKTOP DASHBOARD ============ */
-export function DesktopDashboard({ profile, events, onNavigate }) {
-  const [selectedDay, setSelectedDay] = useState(14);
-  const weekDays = [
-    { label: 'Sen', num: 14 },
-    { label: 'Sel', num: 15 },
-    { label: 'Rab', num: 16 },
-    { label: 'Kam', num: 17 },
-    { label: 'Jum', num: 18 },
-    { label: 'Sab', num: 19 },
-    { label: 'Min', num: 20 },
-  ];
+export function DesktopDashboard({ profile, homeSummary, events, onNavigate }) {
+  const weekDays = getCurrentWeekStrip();
+  const [selectedIso, setSelectedIso] = useState(() => getTodayIso());
+
+  const totalActive = homeSummary?.totalActive ?? 0;
+  const completedCount = homeSummary?.completedCount ?? 0;
+  const completionPct = homeSummary?.completionPercent ?? 0;
+  const consistencyPct = homeSummary?.consistencyPercent ?? 0;
+  const priorityTask = homeSummary?.priorityTask;
 
   const quickCards = [
     { title: 'Latihan Soal', desc: 'Bimbingan bertahap', icon: FileText, target: 'guided' },
@@ -42,47 +50,65 @@ export function DesktopDashboard({ profile, events, onNavigate }) {
     { title: 'Mode Fokus', desc: 'Timer Pomodoro', icon: Clock, target: 'focus' },
   ];
 
-  const todayEvents = events.filter((e) => e.day === selectedDay);
-  const listEvents = todayEvents.length > 0 ? todayEvents : events.slice(0, 4);
+  const dayEvents = events.filter((e) => e.isoDate === selectedIso);
 
   return (
     <div className="d-container">
       <div className="d-hero">
         <CubeWatermark size={86} className="d-cube-float" style={{ right: 24, top: -6, opacity: 0.24 }} />
         <div>
-          <div className="d-hero-eyebrow">BERANDA PELAJAR • SENIN, 14 DESEMBER 2026</div>
+          <div className="d-hero-eyebrow">BERANDA PELAJAR • {formatLongHeaderDate()}</div>
           <h1 className="d-hero-title">Halo, {profile.name}! Siap lanjut belajar hari ini?</h1>
-          <p className="d-hero-sub">Streak belajar 5 hari berturut-turut • Target fokus harian 45 menit</p>
+          <p className="d-hero-sub">
+            Streak belajar {profile.streakDays ?? 0} hari • Target fokus harian {profile.dailyTargetMinutes || 45} menit • {profile.xpPoints ?? 0} XP
+          </p>
         </div>
       </div>
 
-      <div className="d-grid-2">
+      <motion.div variants={staggerContainer} initial="hidden" animate="show" className="d-grid-2">
         {/* Left Column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {/* Progress Card */}
-          <div className="d-card">
+          <motion.div variants={fadeUpItem} className="d-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h2 className="d-section-title">Penyelesaian Tugas Hari Ini</h2>
-              <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--d-primary)' }}>65%</span>
+              <h2 className="d-section-title">
+                Penyelesaian Tugas Hari Ini {totalActive > 0 ? `(${completedCount}/${totalActive} Selesai)` : ''}
+              </h2>
+              <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--d-primary)' }}>{completionPct}%</span>
             </div>
             <div style={{ height: 10, borderRadius: 99, background: '#FFE7D4', overflow: 'hidden', marginBottom: 14 }}>
               <motion.div
                 initial={{ width: 0 }}
-                animate={{ width: '65%' }}
+                animate={{ width: `${completionPct}%` }}
                 transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
                 style={{ height: '100%', borderRadius: 99, background: 'var(--d-grad-btn)' }}
               />
             </div>
             <div className="d-card-soft" style={{ fontSize: 12, fontWeight: 700, color: 'var(--d-ink-2)', marginBottom: 14 }}>
-              Rekomendasi AI: Kerjakan 3 soal Persamaan Linear sebelum deadline pukul 19.00.
+              {totalActive === 0
+                ? 'Belum ada tugas aktif. Tambah tugas pertamamu di My Tasks atau pindai foto soal untuk mulai belajar!'
+                : priorityTask
+                  ? `Rekomendasi AI: Lanjutkan "${priorityTask.title}" (${priorityTask.progress}%) di mata pelajaran ${priorityTask.subject}.`
+                  : 'Semua tugas aktifmu sudah selesai hari ini! Pertahankan semangat belajarmu.'}
             </div>
-            <button type="button" className="d-btn-primary" onClick={() => onNavigate('guided')}>
-              Mulai mengerjakan tugas
-            </button>
-          </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="d-btn-primary"
+                onClick={() => onNavigate(totalActive === 0 ? 'tasks' : priorityTask ? priorityTask.target : 'tasks')}
+              >
+                {totalActive === 0 ? '+ Tambah Tugas Pertama' : priorityTask ? 'Mulai mengerjakan tugas' : 'Buka My Tasks'}
+              </button>
+              {totalActive > 0 && (
+                <button type="button" className="d-btn-secondary" onClick={() => onNavigate('tasks')}>
+                  Lihat Semua Tugas
+                </button>
+              )}
+            </div>
+          </motion.div>
 
           {/* 4 Quick Action Cards */}
-          <div className="d-grid-4">
+          <motion.div variants={fadeUpItem} className="d-grid-4">
             {quickCards.map((qc) => {
               const Icon = qc.icon;
               return (
@@ -114,10 +140,10 @@ export function DesktopDashboard({ profile, events, onNavigate }) {
                 </motion.button>
               );
             })}
-          </div>
+          </motion.div>
 
           {/* Weekly Statistics Card */}
-          <div className="d-card">
+          <motion.div variants={fadeUpItem} className="d-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <h2 className="d-section-title">Statistik &amp; Perkembangan Mingguan</h2>
               <button
@@ -130,20 +156,20 @@ export function DesktopDashboard({ profile, events, onNavigate }) {
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
               <div style={{ textAlign: 'center' }}>
-                <DonutChart percent={80} size={102} />
+                <DonutChart percent={consistencyPct} size={102} />
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--d-muted)', marginTop: 6 }}>Konsistensi Fokus</div>
               </div>
               <div style={{ flex: 1 }}>
-                <SparklineChart />
+                <SparklineChart weeklyBars={homeSummary?.weeklyBars} />
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
 
-        {/* Right Column: Calendar Strip + Today Schedule */}
-        <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Right Column: Real Current Week Strip + Selected Date Schedule */}
+        <motion.div variants={fadeUpItem} className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h2 className="d-section-title">Desember 2026</h2>
+            <h2 className="d-section-title">{formatWeekStripTitle(weekDays)}</h2>
             <button type="button" onClick={() => onNavigate('calendar')} style={{ fontSize: 12, fontWeight: 700, color: 'var(--d-primary)' }}>
               Buka Kalender
             </button>
@@ -151,93 +177,124 @@ export function DesktopDashboard({ profile, events, onNavigate }) {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, textAlign: 'center' }}>
             {weekDays.map((d) => {
-              const active = selectedDay === d.num;
+              const active = selectedIso === d.isoDate;
+              const hasAgenda = events.some((ev) => ev.isoDate === d.isoDate);
               return (
                 <button
-                  key={d.num}
+                  key={d.isoDate}
                   type="button"
-                  onClick={() => setSelectedDay(d.num)}
-                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}
+                  onClick={() => setSelectedIso(d.isoDate)}
+                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}
                 >
-                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--d-muted)' }}>{d.label}</span>
+                  <span style={{ fontSize: 11, fontWeight: d.isToday ? 800 : 600, color: d.isToday ? 'var(--d-primary)' : 'var(--d-muted)' }}>
+                    {d.label}
+                  </span>
                   <span
                     style={{
-                      width: 30,
-                      height: 30,
+                      width: 32,
+                      height: 32,
                       borderRadius: '50%',
                       display: 'grid',
                       placeItems: 'center',
                       fontSize: 12,
                       fontWeight: 800,
-                      background: active ? 'var(--d-primary)' : 'transparent',
+                      background: active ? 'var(--d-primary)' : d.isToday ? 'var(--d-peach-soft)' : 'transparent',
                       color: active ? '#fff' : 'var(--d-ink)',
                       boxShadow: active ? '0 4px 10px rgba(238, 94, 20, 0.28)' : 'none',
                     }}
                   >
                     {d.num}
                   </span>
+                  <span
+                    style={{
+                      width: 4,
+                      height: 4,
+                      borderRadius: '50%',
+                      background: hasAgenda && !active ? 'var(--d-primary)' : 'transparent',
+                    }}
+                  />
                 </button>
               );
             })}
           </div>
 
-          <div style={{ fontSize: 13.5, fontWeight: 800, marginTop: 4 }}>Jadwal Belajar Hari Ini</div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {listEvents.slice(0, 4).map((ev) => {
-              const c = COLOR_MAP[ev.color] || COLOR_MAP.orange;
-              return (
-                <motion.button
-                  key={ev.id}
-                  type="button"
-                  whileHover={{ x: 3 }}
-                  onClick={() => onNavigate(ev.target)}
-                  className="d-card-soft"
-                  style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', width: '100%' }}
-                >
-                  <div style={{ width: 36, height: 36, borderRadius: 11, background: c.bg, color: '#fff', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                    {ev.color === 'purple' ? <Sparkles size={16} /> : <FileText size={16} />}
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--d-ink)' }}>{ev.title}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>
-                      {ev.time} • {ev.subtitle}
-                    </div>
-                  </div>
-                </motion.button>
-              );
-            })}
+          <div style={{ fontSize: 13.5, fontWeight: 800, marginTop: 2 }}>
+            {selectedIso === getTodayIso() ? 'Jadwal Belajar Hari Ini' : `Jadwal ${formatShortDate(selectedIso)}`}
           </div>
 
-          <button type="button" className="d-btn-secondary" style={{ width: '100%', marginTop: 4 }} onClick={() => onNavigate('reminder')}>
+          {dayEvents.length === 0 ? (
+            <div className="d-card-soft" style={{ textAlign: 'center', padding: '24px 16px', color: 'var(--d-muted)' }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--d-ink)', marginBottom: 4 }}>
+                Belum ada jadwal belajar
+              </div>
+              <div style={{ fontSize: 11.5, lineHeight: 1.45 }}>
+                Tambahkan pengingat tugas, latihan, atau sesi fokus untuk tanggal {formatShortDate(selectedIso)}.
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {dayEvents.map((ev) => {
+                const c = COLOR_MAP[ev.color] || COLOR_MAP.orange;
+                return (
+                  <motion.button
+                    key={ev.id}
+                    type="button"
+                    whileHover={{ x: 3 }}
+                    onClick={() => onNavigate(ev.target)}
+                    className="d-card-soft"
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', width: '100%' }}
+                  >
+                    <div style={{ width: 36, height: 36, borderRadius: 11, background: c.bg, color: '#fff', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                      {ev.color === 'purple' ? <Sparkles size={16} /> : <FileText size={16} />}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--d-ink)' }}>{ev.title}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>
+                        {ev.time} • {ev.subtitle}
+                      </div>
+                    </div>
+                  </motion.button>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="d-btn-secondary"
+            style={{ width: '100%', marginTop: 4 }}
+            onClick={() => onNavigate('reminder', { isoDate: selectedIso })}
+          >
             <Plus size={15} /> Tambah Pengingat Belajar Baru
           </button>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
     </div>
   );
 }
 
 /* ============ D. DESKTOP CALENDAR ============ */
 export function DesktopCalendar({ events, onNavigate }) {
-  const [selectedDay, setSelectedDay] = useState(14);
-  const [monthIdx, setMonthIdx] = useState(0);
-  const months = ['Desember 2026', 'Januari 2027', 'Februari 2027'];
+  const now = new Date();
+  const [viewYear, setViewYear] = useState(() => now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(() => now.getMonth());
+  const [selectedIso, setSelectedIso] = useState(() => getTodayIso());
 
-  const cells = [
-    { d: 30, dim: true }, { d: 1 }, { d: 2 }, { d: 3 }, { d: 4 }, { d: 5 }, { d: 6 },
-    { d: 7 }, { d: 8 }, { d: 9 }, { d: 10 }, { d: 11 }, { d: 12 }, { d: 13 },
-    { d: 14 }, { d: 15 }, { d: 16 }, { d: 17 }, { d: 18 }, { d: 19 }, { d: 20 },
-    { d: 21 }, { d: 22 }, { d: 23 }, { d: 24 }, { d: 25 }, { d: 26 }, { d: 27 },
-    { d: 28 }, { d: 29 }, { d: 30 }, { d: 31 }, { d: 1, dim: true }, { d: 2, dim: true }, { d: 3, dim: true },
-  ];
+  const cells = buildMonthGrid(viewYear, viewMonth);
+  const monthLabel = formatMonthYear(viewYear, viewMonth);
 
-  const eventCountByDay = events.reduce((acc, ev) => {
-    acc[ev.day] = (acc[ev.day] || 0) + 1;
+  const shiftMonth = (delta) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  };
+
+  const eventCountByIso = events.reduce((acc, ev) => {
+    if (ev.isoDate) acc[ev.isoDate] = (acc[ev.isoDate] || 0) + 1;
     return acc;
   }, {});
 
-  const dayEvents = events.filter((e) => e.day === selectedDay);
+  const dayEvents = events.filter((e) => e.isoDate === selectedIso);
 
   return (
     <div className="d-container">
@@ -245,10 +302,10 @@ export function DesktopCalendar({ events, onNavigate }) {
         <CubeWatermark size={82} className="d-cube-float" style={{ right: 24, top: -6, opacity: 0.24 }} />
         <div>
           <div className="d-hero-eyebrow">KALENDER AKADEMIK &amp; JADWAL HARIAN</div>
-          <h1 className="d-hero-title">{months[monthIdx]}</h1>
+          <h1 className="d-hero-title">{monthLabel}</h1>
           <p className="d-hero-sub">Kelola agenda tugas, bacaan materi, sesi fokus, dan persiapan ujian</p>
         </div>
-        <button type="button" className="d-btn-white" onClick={() => onNavigate('reminder')}>
+        <button type="button" className="d-btn-white" onClick={() => onNavigate('reminder', { isoDate: selectedIso })}>
           <Plus size={15} /> Tambah Agenda
         </button>
       </div>
@@ -257,12 +314,25 @@ export function DesktopCalendar({ events, onNavigate }) {
         {/* Left Month Grid */}
         <div className="d-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <h2 className="d-section-title">Kalender Bulanan • {months[monthIdx]}</h2>
+            <h2 className="d-section-title">Kalender Bulanan • {monthLabel}</h2>
             <div style={{ display: 'flex', gap: 6 }}>
-              <button type="button" className="d-pill" style={{ padding: 7 }} onClick={() => setMonthIdx((m) => (m + 2) % 3)} aria-label="Bulan sebelumnya">
+              <button type="button" className="d-pill" style={{ padding: 7 }} onClick={() => shiftMonth(-1)} aria-label="Bulan sebelumnya">
                 <ChevronLeft size={16} />
               </button>
-              <button type="button" className="d-pill" style={{ padding: 7 }} onClick={() => setMonthIdx((m) => (m + 1) % 3)} aria-label="Bulan berikutnya">
+              <button
+                type="button"
+                className="d-pill"
+                style={{ padding: '6px 10px', fontSize: 11 }}
+                onClick={() => {
+                  const today = new Date();
+                  setViewYear(today.getFullYear());
+                  setViewMonth(today.getMonth());
+                  setSelectedIso(getTodayIso());
+                }}
+              >
+                Hari Ini
+              </button>
+              <button type="button" className="d-pill" style={{ padding: 7 }} onClick={() => shiftMonth(1)} aria-label="Bulan berikutnya">
                 <ChevronRight size={16} />
               </button>
             </div>
@@ -275,28 +345,34 @@ export function DesktopCalendar({ events, onNavigate }) {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8 }}>
-            {cells.map((cell, i) => {
-              const active = !cell.dim && selectedDay === cell.d;
-              const count = !cell.dim ? eventCountByDay[cell.d] || 0 : 0;
+            {cells.map((cell) => {
+              const active = selectedIso === cell.isoDate;
+              const count = eventCountByIso[cell.isoDate] || 0;
               return (
                 <button
-                  key={i}
+                  key={cell.isoDate}
                   type="button"
-                  disabled={cell.dim}
-                  onClick={() => setSelectedDay(cell.d)}
+                  onClick={() => {
+                    setSelectedIso(cell.isoDate);
+                    if (cell.dim) {
+                      const [yy, mm] = cell.isoDate.split('-').map(Number);
+                      setViewYear(yy);
+                      setViewMonth(mm - 1);
+                    }
+                  }}
                   style={{
                     height: 62,
                     borderRadius: 14,
-                    background: active ? 'var(--d-primary)' : cell.dim ? 'transparent' : 'var(--d-cream-soft)',
+                    background: active ? 'var(--d-primary)' : cell.isToday ? 'var(--d-peach-soft)' : cell.dim ? 'transparent' : 'var(--d-cream-soft)',
                     color: active ? '#fff' : 'var(--d-ink)',
-                    opacity: cell.dim ? 0.32 : 1,
+                    opacity: cell.dim && !active ? 0.36 : 1,
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: 3,
                     boxShadow: active ? 'var(--d-shadow-orange)' : 'none',
-                    border: active ? 'none' : '1px solid var(--d-line)',
+                    border: active ? 'none' : cell.isToday ? '1.5px solid var(--d-primary)' : '1px solid var(--d-line)',
                   }}
                 >
                   <span style={{ fontSize: 13.5, fontWeight: 800 }}>{cell.d}</span>
@@ -314,15 +390,15 @@ export function DesktopCalendar({ events, onNavigate }) {
         {/* Right Selected Day List */}
         <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
-            <h2 className="d-section-title">Jadwal {selectedDay} {months[monthIdx]}</h2>
+            <h2 className="d-section-title">Jadwal {formatFullScheduleDate(selectedIso)}</h2>
             <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>
-              Klik agenda untuk langsung mulai belajar
+              {selectedIso === getTodayIso() ? 'Agenda belajar untuk hari ini' : 'Klik agenda untuk langsung mulai belajar'}
             </p>
           </div>
 
           {dayEvents.length === 0 ? (
             <div className="d-card-soft" style={{ textAlign: 'center', padding: 24, color: 'var(--d-muted)', fontSize: 12.5 }}>
-              Belum ada jadwal pada tanggal {selectedDay}. Tambahkan pengingat baru!
+              Belum ada jadwal pada {formatShortDate(selectedIso)}. Tambahkan pengingat baru!
             </div>
           ) : (
             dayEvents.map((ev) => {
@@ -353,7 +429,12 @@ export function DesktopCalendar({ events, onNavigate }) {
             })
           )}
 
-          <button type="button" className="d-btn-primary" style={{ width: '100%', marginTop: 6 }} onClick={() => onNavigate('reminder')}>
+          <button
+            type="button"
+            className="d-btn-primary"
+            style={{ width: '100%', marginTop: 6 }}
+            onClick={() => onNavigate('reminder', { isoDate: selectedIso })}
+          >
             <Plus size={15} /> Buat Pengingat Baru
           </button>
         </div>
@@ -363,27 +444,26 @@ export function DesktopCalendar({ events, onNavigate }) {
 }
 
 /* ============ E. DESKTOP REMINDER ============ */
-export function DesktopReminder({ events, onAddEvent, onToast, onNavigate }) {
+export function DesktopReminder({ params, events, onAddEvent, onToast, onNavigate }) {
   const [category, setCategory] = useState('Tugas');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
-  const [date, setDate] = useState('14 Des 2026');
-  const [startTime, setStartTime] = useState('19.00 WIB');
-  const [endTime, setEndTime] = useState('20.00 WIB');
+  const [isoDate, setIsoDate] = useState(() => params?.isoDate || getTodayIso());
+  const [startTime, setStartTime] = useState('19:00');
+  const [endTime, setEndTime] = useState('20:00');
   const [subject, setSubject] = useState('Matematika');
   const [repeat, setRepeat] = useState('Sekali');
   const [remind, setRemind] = useState(true);
 
   const handleSave = (e) => {
     e.preventDefault();
-    const dayMatch = date.match(/\d+/);
-    const day = dayMatch ? Math.min(31, Math.max(1, Number(dayMatch[0]))) : 14;
+    const fmtStart = startTime.replace(':', '.');
+    const fmtEnd = endTime.replace(':', '.');
     onAddEvent({
-      id: `e-${Date.now()}`,
-      day,
-      date,
+      isoDate,
+      date: formatShortDate(isoDate),
       title: title.trim() || `${category} ${subject}`,
-      time: `${startTime.replace(' WIB', '')} - ${endTime.replace(' WIB', '')}`,
+      time: `${fmtStart} - ${fmtEnd}`,
       subtitle: notes.trim() || subject,
       category,
       repeat,
@@ -393,7 +473,7 @@ export function DesktopReminder({ events, onAddEvent, onToast, onNavigate }) {
     });
     setTitle('');
     setNotes('');
-    onToast('Pengingat belajar tersimpan & tersinkron ke Kalender!');
+    onToast(`Pengingat untuk ${formatShortDate(isoDate)} tersimpan ke Kalender!`);
   };
 
   return (
@@ -433,15 +513,15 @@ export function DesktopReminder({ events, onAddEvent, onToast, onNavigate }) {
           <div className="d-grid-3">
             <div>
               <label className="d-label" htmlFor="dr-date">Tanggal</label>
-              <input id="dr-date" className="d-input" value={date} onChange={(e) => setDate(e.target.value)} />
+              <input id="dr-date" type="date" className="d-input" value={isoDate} onChange={(e) => setIsoDate(e.target.value)} />
             </div>
             <div>
               <label className="d-label" htmlFor="dr-start">Jam Mulai</label>
-              <input id="dr-start" className="d-input" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+              <input id="dr-start" type="time" className="d-input" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
             </div>
             <div>
               <label className="d-label" htmlFor="dr-end">Jam Selesai</label>
-              <input id="dr-end" className="d-input" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+              <input id="dr-end" type="time" className="d-input" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
             </div>
           </div>
 
@@ -483,23 +563,29 @@ export function DesktopReminder({ events, onAddEvent, onToast, onNavigate }) {
             <h2 className="d-section-title">Daftar Pengingat Aktif ({events.length})</h2>
             <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>Tersinkronisasi otomatis dengan Kalender Belajar</p>
           </div>
-          {events.map((ev) => (
-            <div key={ev.id} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
-                  <span className="d-pill peach" style={{ padding: '2px 8px', fontSize: 10 }}>{ev.category}</span>
-                  <span style={{ fontSize: 10.5, color: 'var(--d-muted)', fontWeight: 600 }}>{ev.repeat}</span>
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 800 }}>{ev.title}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 1 }}>
-                  {ev.date} • {ev.time} ({ev.subject})
-                </div>
-              </div>
-              <button type="button" onClick={() => onNavigate('calendar')} style={{ fontSize: 12, fontWeight: 700, color: 'var(--d-primary)' }}>
-                Lihat
-              </button>
+          {events.length === 0 ? (
+            <div className="d-card-soft" style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--d-muted)', fontSize: 12.5 }}>
+              Belum ada pengingat aktif. Buat pengingat pertamamu dari form di sebelah kiri.
             </div>
-          ))}
+          ) : (
+            events.map((ev) => (
+              <div key={ev.id} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                    <span className="d-pill peach" style={{ padding: '2px 8px', fontSize: 10 }}>{ev.category}</span>
+                    <span style={{ fontSize: 10.5, color: 'var(--d-muted)', fontWeight: 600 }}>{ev.repeat}</span>
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 800 }}>{ev.title}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 1 }}>
+                    {ev.date} • {ev.time} ({ev.subject})
+                  </div>
+                </div>
+                <button type="button" onClick={() => onNavigate('calendar')} style={{ fontSize: 12, fontWeight: 700, color: 'var(--d-primary)' }}>
+                  Lihat
+                </button>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>
@@ -507,10 +593,29 @@ export function DesktopReminder({ events, onAddEvent, onToast, onNavigate }) {
 }
 
 /* ============ Q. DESKTOP MY TASKS ============ */
-export function DesktopMyTasks({ tasks, onArchiveTask, onDeleteTask, onCompleteTask, onNavigate, onConfirm }) {
+export function DesktopMyTasks({
+  tasks,
+  onAddTask,
+  onUpdateProgress,
+  onArchiveTask,
+  onDeleteTask,
+  onCompleteTask,
+  onNavigate,
+  onConfirm,
+  onToast,
+}) {
   const [filterTab, setFilterTab] = useState('all');
   const [search, setSearch] = useState('');
+  const [subjectFilter, setSubjectFilter] = useState('Semua');
   const [openMenuId, setOpenMenuId] = useState(null);
+
+  // Modal Tambah Tugas Baru
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newSubject, setNewSubject] = useState('Matematika');
+  const [newDesc, setNewDesc] = useState('');
+  const [newProgress, setNewProgress] = useState(0);
+  const [savingTask, setSavingTask] = useState(false);
 
   const counts = {
     all: tasks.filter((t) => t.statusTab !== 'archived').length,
@@ -528,51 +633,141 @@ export function DesktopMyTasks({ tasks, onArchiveTask, onDeleteTask, onCompleteT
     { id: 'archived', label: `Arsip (${counts.archived})` },
   ];
 
+  const subjects = ['Semua', ...Array.from(new Set(['Matematika', 'Fisika', 'Biologi', ...tasks.map((t) => t.subject)]))];
+
   const visible = tasks.filter((t) => {
     const matchTab = filterTab === 'all' ? t.statusTab !== 'archived' : t.statusTab === filterTab;
-    const matchQuery = !search.trim() || t.title.toLowerCase().includes(search.toLowerCase()) || t.subject.toLowerCase().includes(search.toLowerCase());
-    return matchTab && matchQuery;
+    const matchSub = subjectFilter === 'Semua' || t.subject.toLowerCase() === subjectFilter.toLowerCase();
+    const matchQuery =
+      !search.trim() ||
+      t.title.toLowerCase().includes(search.toLowerCase()) ||
+      t.subject.toLowerCase().includes(search.toLowerCase()) ||
+      (t.desc || '').toLowerCase().includes(search.toLowerCase());
+    return matchTab && matchSub && matchQuery;
   });
+
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    setSavingTask(true);
+    try {
+      await onAddTask({
+        title: newTitle.trim(),
+        subject: newSubject,
+        desc: newDesc.trim(),
+        progress: Number(newProgress) || 0,
+      });
+      setNewTitle('');
+      setNewDesc('');
+      setNewProgress(0);
+      setShowAddModal(false);
+      onToast('Tugas baru berhasil disimpan ke database!');
+    } catch (err) {
+      onToast(err.message || 'Gagal menambah tugas');
+    } finally {
+      setSavingTask(false);
+    }
+  };
 
   return (
     <div className="d-container">
       <div className="d-hero">
         <CubeWatermark size={82} className="d-cube-float" style={{ right: 24, top: -6, opacity: 0.24 }} />
         <div>
-          <div className="d-hero-eyebrow">MANAJEMEN TUGAS • TERPADU DENGAN AI</div>
+          <div className="d-hero-eyebrow">MANAJEMEN TUGAS • SUPABASE + RLS AKTIF</div>
           <h1 className="d-hero-title">My Tasks (Tugas Saya)</h1>
           <p className="d-hero-sub">Kelola seluruh foto tugas, status bimbingan AI, arsip, dan penghapusan aman</p>
         </div>
-        <button type="button" className="d-btn-white" onClick={() => onNavigate('upload')}>
-          <Upload size={15} /> Unggah Tugas
-        </button>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button type="button" className="d-btn-white" onClick={() => setShowAddModal(true)}>
+            <Plus size={15} /> Tambah Tugas
+          </button>
+          <button type="button" className="d-btn-white" onClick={() => onNavigate('upload')}>
+            <Upload size={15} /> Foto Soal
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar */}
       <div className="d-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {tabs.map((tb) => (
-            <button key={tb.id} type="button" onClick={() => setFilterTab(tb.id)} className={`d-pill ${filterTab === tb.id ? 'active' : ''}`}>
-              {tb.label}
-            </button>
-          ))}
+          {tabs.map((tb) => {
+            const active = filterTab === tb.id;
+            return (
+              <button
+                key={tb.id}
+                type="button"
+                onClick={() => setFilterTab(tb.id)}
+                className="d-pill"
+                style={{
+                  position: 'relative',
+                  zIndex: 1,
+                  color: active ? '#fff' : 'var(--d-ink-2)',
+                  background: active ? 'transparent' : 'var(--d-cream-soft)',
+                  borderColor: active ? 'transparent' : 'var(--d-line)',
+                }}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="dTasksTabPill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      borderRadius: 999,
+                      background: 'var(--d-grad-btn)',
+                      zIndex: -1,
+                      boxShadow: '0 4px 12px rgba(238, 94, 20, 0.24)',
+                    }}
+                  />
+                )}
+                {tb.label}
+              </button>
+            );
+          })}
         </div>
-        <div style={{ position: 'relative' }}>
-          <Search size={16} color="#8D8885" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' }} />
-          <input
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10 }}>
+          <div style={{ position: 'relative' }}>
+            <Search size={16} color="#8D8885" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' }} />
+            <input
+              className="d-input"
+              style={{ paddingLeft: 40 }}
+              placeholder="Cari nama tugas, mata pelajaran, atau ringkasan materi..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <select
             className="d-input"
-            style={{ paddingLeft: 40 }}
-            placeholder="Cari nama tugas, mata pelajaran, atau ringkasan materi..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+            style={{ width: 210, fontWeight: 700 }}
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            aria-label="Filter mata pelajaran"
+          >
+            {subjects.map((sub) => (
+              <option key={sub} value={sub}>
+                {sub === 'Semua' ? 'Mapel: Semua Mata Pelajaran' : `Mapel: ${sub}`}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
       {/* Tasks 2-Column Grid */}
-      <div className="d-grid-even">
-        {visible.map((t) => (
-          <div key={t.id} className="d-card" style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <motion.div layout className="d-grid-even">
+        <AnimatePresence mode="popLayout">
+          {visible.map((t) => (
+            <motion.div
+              key={t.id}
+              layout
+              initial={{ opacity: 0, y: 14, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              whileHover={{ y: -3 }}
+              className="d-card"
+              style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12 }}
+            >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <span className={`d-pill ${t.subjectColor === 'blue' ? 'blue' : 'active'}`} style={{ padding: '4px 10px', fontSize: 11 }}>
@@ -615,12 +810,36 @@ export function DesktopMyTasks({ tasks, onArchiveTask, onDeleteTask, onCompleteT
                     <button type="button" onClick={() => { setOpenMenuId(null); onNavigate(t.target); }} style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700 }}>
                       Lanjutkan belajar
                     </button>
+                    {t.statusTab !== 'done' && t.statusTab !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          onUpdateProgress(t.id, Math.min(95, (t.progress || 0) + 25));
+                          onToast('Progres pengerjaan diperbarui!');
+                        }}
+                        style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700, color: 'var(--d-primary)' }}
+                      >
+                        Tambah progres (+25%)
+                      </button>
+                    )}
                     {t.statusTab !== 'done' && (
                       <button type="button" onClick={() => { setOpenMenuId(null); onCompleteTask(t.id); }} style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700, color: 'var(--d-mint)' }}>
                         Tandai selesai
                       </button>
                     )}
-                    {t.statusTab !== 'archived' && (
+                    {t.statusTab === 'archived' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          onArchiveTask(t.id, true);
+                        }}
+                        style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700 }}
+                      >
+                        Pulihkan dari Arsip
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => {
@@ -629,7 +848,7 @@ export function DesktopMyTasks({ tasks, onArchiveTask, onDeleteTask, onCompleteT
                             title: 'Arsipkan Tugas?',
                             message: 'Memindahkan tugas ke tab Arsip tanpa menghapus data atau statistik belajar.',
                             confirmLabel: 'Ya, Arsipkan',
-                            onConfirm: () => onArchiveTask(t.id),
+                            onConfirm: () => onArchiveTask(t.id, false),
                           });
                         }}
                         style={{ padding: '8px 10px', borderRadius: 8, textAlign: 'left', fontSize: 12, fontWeight: 700 }}
@@ -669,9 +888,11 @@ export function DesktopMyTasks({ tasks, onArchiveTask, onDeleteTask, onCompleteT
                 <span style={{ color: t.progress === 100 ? 'var(--d-mint)' : 'var(--d-primary)' }}>{t.progress}%</span>
               </div>
               <div style={{ height: 7, borderRadius: 99, background: '#FFE7D4', overflow: 'hidden' }}>
-                <div
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${t.progress}%` }}
+                  transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
                   style={{
-                    width: `${t.progress}%`,
                     height: '100%',
                     borderRadius: 99,
                     background: t.progress === 100 ? 'var(--d-mint)' : 'var(--d-grad-btn)',
@@ -682,13 +903,109 @@ export function DesktopMyTasks({ tasks, onArchiveTask, onDeleteTask, onCompleteT
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
               <span style={{ fontSize: 11.5, color: 'var(--d-muted)' }}>{t.uploaded}</span>
-              <button type="button" className="d-btn-primary" style={{ height: 38, padding: '0 16px', fontSize: 12 }} onClick={() => onNavigate(t.target)}>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
+                className="d-btn-primary"
+                style={{ height: 38, padding: '0 16px', fontSize: 12 }}
+                onClick={() => onNavigate(t.target)}
+              >
                 {t.cta} <ArrowRight size={14} />
-              </button>
+              </motion.button>
             </div>
-          </div>
+          </motion.div>
         ))}
-      </div>
+        </AnimatePresence>
+      </motion.div>
+
+      {visible.length === 0 && (
+        <div className="d-card" style={{ textAlign: 'center', padding: '36px 24px', color: 'var(--d-muted)' }}>
+          <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--d-ink)', marginBottom: 6 }}>Belum ada tugas pada filter ini</div>
+          <div style={{ fontSize: 12.5, marginBottom: 16 }}>Tambahkan tugas baru atau ubah kata kunci pencarianmu.</div>
+          <button type="button" className="d-btn-primary" onClick={() => setShowAddModal(true)}>
+            <Plus size={15} /> Buat Tugas Baru
+          </button>
+        </div>
+      )}
+
+      {/* Modal Tambah Tugas Baru */}
+      <AnimatePresence>
+        {showAddModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="d-modal-backdrop"
+            onClick={() => setShowAddModal(false)}
+          >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              onSubmit={handleCreateSubmit}
+              onClick={(e) => e.stopPropagation()}
+              className="d-modal-card"
+              style={{ maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Tambah Tugas Baru</h3>
+              <div>
+                <label className="d-label" htmlFor="nt-title">Judul Tugas</label>
+                <input
+                  id="nt-title"
+                  className="d-input"
+                  placeholder="Contoh: Latihan Trigonometri Dasar"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="d-grid-even" style={{ gap: 10 }}>
+                <div>
+                  <label className="d-label" htmlFor="nt-sub">Mata Pelajaran</label>
+                  <select id="nt-sub" className="d-input" value={newSubject} onChange={(e) => setNewSubject(e.target.value)}>
+                    {['Matematika', 'Fisika', 'Biologi', 'Kimia', 'Bahasa Inggris', 'Informatika'].map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="d-label" htmlFor="nt-prog">Progres Awal ({newProgress}%)</label>
+                  <input
+                    id="nt-prog"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={newProgress}
+                    onChange={(e) => setNewProgress(Number(e.target.value))}
+                    style={{ width: '100%', marginTop: 12, accentColor: '#EE5E14' }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="d-label" htmlFor="nt-desc">Deskripsi / Catatan Soal</label>
+                <textarea
+                  id="nt-desc"
+                  rows={3}
+                  className="d-textarea"
+                  placeholder="Ringkasan soal atau bab yang akan dipelajari..."
+                  value={newDesc}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+                <button type="button" className="d-btn-secondary" style={{ height: 40 }} onClick={() => setShowAddModal(false)}>
+                  Batal
+                </button>
+                <button type="submit" className="d-btn-primary" style={{ height: 40 }} disabled={savingTask}>
+                  {savingTask ? 'Menyimpan...' : 'Simpan Tugas'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

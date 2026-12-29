@@ -1,8 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, Pause, Play, ArrowRight, Lightbulb, AlertCircle } from 'lucide-react';
 import { CubeWatermark, SparkleIcon, AnimatedNumber } from '../../components/ui';
 import { EVALUATION_QUESTIONS, GUIDED_PROBLEMS } from '../../data/mockData';
+
+const DESKTOP_CONFETTI = [
+  { tx: '-110px', ty: '-50px', rot: '140deg', color: '#EE5E14' },
+  { tx: '108px', ty: '-46px', rot: '-120deg', color: '#FF9F5A' },
+  { tx: '-74px', ty: '-82px', rot: '200deg', color: '#F5A623' },
+  { tx: '78px', ty: '-78px', rot: '-180deg', color: '#0D9668' },
+  { tx: '-132px', ty: '10px', rot: '90deg', color: '#FBB484' },
+  { tx: '132px', ty: '14px', rot: '-90deg', color: '#8B5CF6' },
+  { tx: '-40px', ty: '-95px', rot: '160deg', color: '#2F95EC' },
+  { tx: '44px', ty: '-92px', rot: '-150deg', color: '#EE5E14' },
+];
 
 const extractX = (text) => {
   const m = text.replace(/\s+/g, '').toLowerCase().match(/x=(-?\d+)/g);
@@ -54,7 +65,15 @@ export function DesktopGuided({ onNavigate }) {
         </div>
       </div>
 
-      <div className="d-grid-even">
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={problem.id}
+          initial={{ opacity: 0, x: 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -20 }}
+          transition={{ duration: 0.24 }}
+          className="d-grid-even"
+        >
         {/* Left Problem + Concept + Hints */}
         <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <span className="d-pill peach" style={{ alignSelf: 'flex-start' }}>Soal 0{idx + 1}</span>
@@ -158,7 +177,8 @@ export function DesktopGuided({ onNavigate }) {
             Selesai &amp; Masuk Evaluasi Pemahaman
           </button>
         </div>
-      </div>
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
@@ -224,8 +244,20 @@ export function DesktopFocus({ onNavigate, onConfirm }) {
 
         <div className="d-grid-2" style={{ padding: '26px 30px 34px', alignItems: 'center' }}>
           {/* Left Circular Timer */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22 }}>
-            <div style={{ position: 'relative', width: size, height: size, borderRadius: '50%', background: '#fff', display: 'grid', placeItems: 'center', boxShadow: '0 24px 52px rgba(126, 52, 13, 0.28)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22, position: 'relative' }}>
+            <div style={{ position: 'relative', display: 'grid', placeItems: 'center' }}>
+              <div
+                className={running ? 'd-focus-pulse' : ''}
+                style={{
+                  position: 'absolute',
+                  width: size + 44,
+                  height: size + 44,
+                  borderRadius: '50%',
+                  background: 'radial-gradient(circle, rgba(255,255,255,0.44), transparent 68%)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <div style={{ position: 'relative', width: size, height: size, borderRadius: '50%', background: '#fff', display: 'grid', placeItems: 'center', boxShadow: '0 24px 52px rgba(126, 52, 13, 0.28)' }}>
               <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}>
                 <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#FFE7D4" strokeWidth={stroke} />
                 <motion.circle
@@ -248,6 +280,7 @@ export function DesktopFocus({ onNavigate, onConfirm }) {
                 <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--d-primary)', letterSpacing: '0.08em' }}>
                   {running ? 'SEDANG FOKUS BELAJAR' : 'SESI DIJEDA'}
                 </div>
+              </div>
               </div>
             </div>
 
@@ -415,7 +448,16 @@ export function DesktopSummary({ profile, score = 90, onNavigate, onCompleteActi
   return (
     <div className="d-container" style={{ maxWidth: 920 }}>
       <div className="d-card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ background: 'linear-gradient(180deg, #FFE8D7 0%, #FFF8F3 100%)', padding: '34px 28px 26px', textAlign: 'center' }}>
+        <div style={{ background: 'linear-gradient(180deg, #FFE8D7 0%, #FFF8F3 100%)', padding: '34px 28px 26px', textAlign: 'center', position: 'relative' }}>
+          <div style={{ position: 'absolute', left: '50%', top: 72, pointerEvents: 'none' }}>
+            {DESKTOP_CONFETTI.map((c, idx) => (
+              <span
+                key={idx}
+                className="d-confetti-piece"
+                style={{ '--tx': c.tx, '--ty': c.ty, '--rot': c.rot, background: c.color, animationDelay: `${idx * 0.04}s` }}
+              />
+            ))}
+          </div>
           <div className="d-orb-wrap" style={{ width: 92, height: 92 }}>
             <div className="d-orb-ring" />
             <div className="d-orb" style={{ width: 68, height: 68 }}>

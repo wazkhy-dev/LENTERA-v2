@@ -1,20 +1,36 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, ArrowRight, LogOut } from 'lucide-react';
 import { CubeWatermark } from '../../components/ui';
-import { WEEKLY_BARS } from '../../data/mockData';
-import { DESKTOP_LEARNING_SESSIONS } from '../desktopData';
+import { getDayShortLabel, formatShortDate } from '../../utils/dateUtils';
 
 /* ============ N. DESKTOP LEARNING PROGRESS ============ */
-export function DesktopProgress({ onNavigate }) {
-  const [activeDay, setActiveDay] = useState('Kam');
-  const selectedBar = WEEKLY_BARS.find((b) => b.day === activeDay) || WEEKLY_BARS[3];
-
-  const subjects = [
-    { name: 'Matematika', pct: 84, meta: '9 sesi • Persamaan Linear & Operasi Aljabar' },
-    { name: 'Fisika', pct: 45, meta: '4 sesi • Hukum II Newton & Vektor Gaya' },
-    { name: 'Biologi', pct: 64, meta: '5 sesi • Struktur Organel & Respirasi Sel' },
+export function DesktopProgress({ tasks = [], sessions = [], homeSummary, onNavigate }) {
+  const bars = homeSummary?.weeklyBars || [
+    { day: 'Sen', minutes: 0, value: 8 },
+    { day: 'Sel', minutes: 0, value: 8 },
+    { day: 'Rab', minutes: 0, value: 8 },
+    { day: 'Kam', minutes: 0, value: 8 },
+    { day: 'Jum', minutes: 0, value: 8 },
+    { day: 'Sab', minutes: 0, value: 8 },
+    { day: 'Min', minutes: 0, value: 8 },
   ];
+  const [activeDay, setActiveDay] = useState(() => getDayShortLabel());
+  const selectedBar = bars.find((b) => b.day === activeDay) || bars[0];
+  const totalMinutes = homeSummary?.totalMinutes ?? 0;
+
+  // Compute subject mastery dynamically from user's actual tasks
+  const activeTasks = tasks.filter((t) => t.statusTab !== 'archived');
+  const subjectNames = Array.from(new Set(['Matematika', 'Fisika', 'Biologi', ...activeTasks.map((t) => t.subject)]));
+  const subjects = subjectNames.map((name) => {
+    const subTasks = activeTasks.filter((t) => t.subject.toLowerCase() === name.toLowerCase());
+    const pct =
+      subTasks.length > 0
+        ? Math.round(subTasks.reduce((s, t) => s + Number(t.progress || 0), 0) / subTasks.length)
+        : 0;
+    const meta = subTasks.length > 0 ? `${subTasks.length} tugas terdaftar` : 'Belum ada tugas di mata pelajaran ini';
+    return { name, pct, meta };
+  });
 
   return (
     <div className="d-container">
@@ -34,11 +50,11 @@ export function DesktopProgress({ onNavigate }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h2 className="d-section-title">Grafik Perkembangan Fokus Mingguan</h2>
               <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--d-primary)' }}>
-                Total: 344 Menit ({selectedBar.day}: {selectedBar.minutes} mnt)
+                Total: {totalMinutes} Menit ({selectedBar.day}: {selectedBar.minutes} mnt)
               </span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', alignItems: 'end', height: 180, gap: 12, padding: '12px 10px 0' }}>
-              {WEEKLY_BARS.map((b, i) => {
+              {bars.map((b, i) => {
                 const isSelected = activeDay === b.day;
                 return (
                   <button
@@ -96,10 +112,12 @@ export function DesktopProgress({ onNavigate }) {
           <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h2 className="d-section-title">Rekomendasi AI Berdasarkan Evaluasi</h2>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--d-muted)', lineHeight: 1.55 }}>
-              Skor Fisika (Analisis Gaya Gesek) masih 60% dengan label Perlu Latihan Lagi. Coba sesi pendek 20 menit sore ini agar penguasaan naik di atas 75%.
+              {sessions.length === 0
+                ? 'Selesaikan tugas pertamamu di My Tasks agar Lentera AI bisa memberikan rekomendasi evaluasi yang akurat.'
+                : 'Lanjutkan sesi latihan secara rutin agar penguasaan semua mata pelajaran tetap seimbang di atas 75%.'}
             </p>
-            <button type="button" className="d-btn-primary" style={{ width: '100%' }} onClick={() => onNavigate('chat', { initial: 'Bantu aku sesi penguatan Fisika Hukum II Newton' })}>
-              Mulai Sesi Penguatan Fisika <ArrowRight size={15} />
+            <button type="button" className="d-btn-primary" style={{ width: '100%' }} onClick={() => onNavigate(sessions.length === 0 ? 'tasks' : 'ai-home')}>
+              {sessions.length === 0 ? 'Buka My Tasks' : 'Mulai Sesi dengan Lentera AI'} <ArrowRight size={15} />
             </button>
           </div>
 
@@ -108,15 +126,26 @@ export function DesktopProgress({ onNavigate }) {
             <div className="d-card-peach" style={{ fontSize: 11.5, color: 'var(--d-deep)' }}>
               <strong>Kebijakan Retensi:</strong> Statistik sesi tetap terjaga meskipun dokumen tugas asli telah dihapus dari My Tasks.
             </div>
-            {DESKTOP_LEARNING_SESSIONS.map((ls) => (
-              <div key={ls.id} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 800 }}>{ls.date}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>{ls.subtitle}</div>
-                </div>
-                <span className={`d-pill ${ls.ok ? 'mint' : 'peach'}`}>{ls.score}%</span>
+            {sessions.length === 0 ? (
+              <div className="d-card-soft" style={{ textAlign: 'center', padding: 22, color: 'var(--d-muted)', fontSize: 12.5 }}>
+                Belum ada sesi pembelajaran selesai. Tandai tugas selesai untuk mulai mencatat progresmu!
               </div>
-            ))}
+            ) : (
+              sessions.map((ls, idx) => {
+                const ok = Number(ls.score ?? 90) >= 75;
+                return (
+                  <div key={ls.id || idx} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontSize: 12.5, fontWeight: 800 }}>
+                        {ls.iso_date ? formatShortDate(ls.iso_date) : 'Hari ini'} • {ls.duration_minutes || 25} mnt • {ls.subject}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>{ls.topic}</div>
+                    </div>
+                    <span className={`d-pill ${ok ? 'mint' : 'peach'}`}>{ls.score ?? 90}%</span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>
@@ -157,12 +186,42 @@ export function DesktopNotifications({ notifications, onMarkAllRead, onReadOne, 
       <div className="d-grid-2">
         <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" onClick={() => setFilter('all')} className={`d-pill ${filter === 'all' ? 'active' : ''}`}>
-              Semua ({notifications.length})
-            </button>
-            <button type="button" onClick={() => setFilter('unread')} className={`d-pill ${filter === 'unread' ? 'active' : ''}`}>
-              Belum Dibaca ({unreadCount})
-            </button>
+            {[
+              { id: 'all', label: `Semua (${notifications.length})` },
+              { id: 'unread', label: `Belum Dibaca (${unreadCount})` },
+            ].map((tb) => {
+              const active = filter === tb.id;
+              return (
+                <button
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setFilter(tb.id)}
+                  className="d-pill"
+                  style={{
+                    position: 'relative',
+                    zIndex: 1,
+                    color: active ? '#fff' : 'var(--d-ink-2)',
+                    background: active ? 'transparent' : 'var(--d-cream-soft)',
+                    borderColor: active ? 'transparent' : 'var(--d-line)',
+                  }}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="dNotifTabPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        borderRadius: 999,
+                        background: 'var(--d-grad-btn)',
+                        zIndex: -1,
+                      }}
+                    />
+                  )}
+                  {tb.label}
+                </button>
+              );
+            })}
           </div>
 
           {visible.length === 0 ? (
@@ -209,19 +268,29 @@ export function DesktopNotifications({ notifications, onMarkAllRead, onReadOne, 
 
         {/* Right Detail Panel */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {selected && (
-            <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <h2 className="d-section-title">Detail Notifikasi Terpilih</h2>
-              <div className="d-card-soft">
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--d-primary)', marginBottom: 4 }}>{selected.timeAgo}</div>
-                <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>{selected.title}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--d-muted)', lineHeight: 1.55 }}>{selected.fullDesc}</div>
-              </div>
-              <button type="button" className="d-btn-primary" style={{ width: '100%' }} onClick={() => onNavigate(selected.target)}>
-                {selected.cta} <ArrowRight size={15} />
-              </button>
-            </div>
-          )}
+          <AnimatePresence mode="wait">
+            {selected && (
+              <motion.div
+                key={selected.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="d-card"
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <h2 className="d-section-title">Detail Notifikasi Terpilih</h2>
+                <div className="d-card-soft">
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--d-primary)', marginBottom: 4 }}>{selected.timeAgo}</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>{selected.title}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--d-muted)', lineHeight: 1.55 }}>{selected.fullDesc}</div>
+                </div>
+                <button type="button" className="d-btn-primary" style={{ width: '100%' }} onClick={() => onNavigate(selected.target)}>
+                  {selected.cta} <ArrowRight size={15} />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="d-card" style={{ textAlign: 'center', padding: 26 }}>
             <div style={{ width: 48, height: 48, borderRadius: 15, background: 'var(--d-peach-soft)', color: 'var(--d-primary)', display: 'grid', placeItems: 'center', margin: '0 auto 10px' }}>
@@ -242,7 +311,7 @@ export function DesktopNotifications({ notifications, onMarkAllRead, onReadOne, 
 }
 
 /* ============ P. DESKTOP PROFILE & SETTINGS ============ */
-export function DesktopProfile({ profile, setProfile, onNavigate, onConfirm, onToast }) {
+export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onConfirm, onToast }) {
   const [name, setName] = useState(profile.name);
   const [level, setLevel] = useState(profile.level || 'SMA / SMK');
   const [kelas, setKelas] = useState(profile.kelas || 'Kelas 11');
@@ -292,9 +361,9 @@ export function DesktopProfile({ profile, setProfile, onNavigate, onConfirm, onT
 
           <div className="d-grid-3">
             {[
-              { val: '6 Hari', lbl: 'Streak Belajar' },
-              { val: '235 XP', lbl: 'Poin Belajar' },
-              { val: '3 Mapel', lbl: 'Fokus Utama' },
+              { val: `${profile.streakDays ?? 0} Hari`, lbl: 'Streak Belajar' },
+              { val: `${profile.xpPoints ?? 0} XP`, lbl: 'Poin Belajar' },
+              { val: `${profile.subjectsList?.length || 3} Mapel`, lbl: 'Fokus Utama' },
             ].map((st) => (
               <div key={st.lbl} className="d-card-soft" style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>{st.val}</div>
@@ -382,7 +451,8 @@ export function DesktopProfile({ profile, setProfile, onNavigate, onConfirm, onT
                     message: 'Kamu perlu masuk lagi untuk melanjutkan progres belajarmu.',
                     confirmLabel: 'Keluar',
                     danger: true,
-                    onConfirm: () => {
+                    onConfirm: async () => {
+                      if (onLogout) await onLogout();
                       onToast('Berhasil keluar dari akun');
                       onNavigate('login');
                     },

@@ -2,8 +2,9 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import './mobile.css';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
-import { SCREEN_LIST, INITIAL_SCHEDULES, INITIAL_NOTIFICATIONS } from './data/mockData';
+import { SCREEN_LIST } from './data/mockData';
 import { BottomNav, QuickActionSheet, SparkleIcon, ConfirmDialog } from './components/ui';
+import { useLentera } from './context/LenteraContext';
 import { LoginScreen, OnboardingScreen } from './screens/AuthOnboarding';
 import { DashboardScreen, CalendarScreen, ReminderScreen } from './screens/CoreScreens';
 import { AiHomeScreen, AiChatScreen, UploadTaskScreen } from './screens/AiScreens';
@@ -32,6 +33,23 @@ const GROUPS = ['Onboarding', 'Utama', 'AI & Tugas', 'Belajar', 'Progres & Akun'
 const screenIndex = (id) => SCREEN_LIST.findIndex((s) => s.id === id);
 
 export default function MobileApp() {
+  const {
+    authReady,
+    isAuthenticated,
+    profile,
+    setProfile,
+    tasks,
+    schedules,
+    sessions,
+    notifications,
+    markAllNotificationsRead,
+    markNotificationRead,
+    homeSummary,
+    addTask,
+    addSchedule,
+    logout,
+  } = useLentera();
+
   // Navigation history stack: [{ id, params }]
   const [stack, setStack] = useState([{ id: 'login', params: {} }]);
   const [direction, setDirection] = useState(1);
@@ -44,16 +62,15 @@ export default function MobileApp() {
   const screen = current.id;
   const params = current.params || {};
 
-  const [profile, setProfile] = useState({
-    name: 'Rezqa',
-    grade: 'SMA / SMK • Kelas 11',
-    subjects: 'Matematika, Fisika, Biologi',
-    studyTime: 'Sore, 16.00 - 18.00',
-    aiStyle: 'Bertahap (Sokratik) • Tanpa Jawaban Instan',
-  });
+  useEffect(() => {
+    if (!authReady) return;
+    if (isAuthenticated && screen === 'login') {
+      setStack([{ id: 'dashboard', params: {} }]);
+    } else if (!isAuthenticated && screen !== 'login' && screen !== 'onboarding') {
+      setStack([{ id: 'login', params: {} }]);
+    }
+  }, [authReady, isAuthenticated, screen]);
 
-  const [schedules, setSchedules] = useState(INITIAL_SCHEDULES);
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [lastScore, setLastScore] = useState(90);
 
   const showToast = useCallback((message) => {
@@ -111,16 +128,16 @@ export default function MobileApp() {
   );
 
   const handleAddSchedule = useCallback((item) => {
-    setSchedules((prev) => [item, ...prev]);
-  }, []);
+    addSchedule(item);
+  }, [addSchedule]);
 
   const handleMarkAllRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
+    markAllNotificationsRead();
+  }, [markAllNotificationsRead]);
 
   const handleReadOne = useCallback((id) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
-  }, []);
+    markNotificationRead(id);
+  }, [markNotificationRead]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -139,7 +156,7 @@ export default function MobileApp() {
       case 'onboarding':
         return <OnboardingScreen {...common} profile={profile} setProfile={setProfile} />;
       case 'dashboard':
-        return <DashboardScreen {...common} profile={profile} unreadCount={unreadCount} />;
+        return <DashboardScreen {...common} profile={profile} schedules={schedules} homeSummary={homeSummary} unreadCount={unreadCount} />;
       case 'calendar':
         return <CalendarScreen {...common} schedules={schedules} />;
       case 'reminder':
@@ -149,7 +166,7 @@ export default function MobileApp() {
       case 'chat':
         return <AiChatScreen {...common} />;
       case 'upload':
-        return <UploadTaskScreen {...common} />;
+        return <UploadTaskScreen {...common} onAddTask={addTask} />;
       case 'analysis':
         return <AnalysisScreen {...common} />;
       case 'guided':
@@ -161,7 +178,7 @@ export default function MobileApp() {
       case 'summary':
         return <SessionSummaryScreen {...common} profile={profile} score={lastScore} />;
       case 'progress':
-        return <ProgressScreen {...common} />;
+        return <ProgressScreen {...common} tasks={tasks} sessions={sessions} homeSummary={homeSummary} />;
       case 'notifications':
         return (
           <NotificationsScreen
@@ -172,9 +189,9 @@ export default function MobileApp() {
           />
         );
       case 'profile':
-        return <ProfileScreen {...common} profile={profile} />;
+        return <ProfileScreen {...common} profile={profile} onLogout={logout} />;
       default:
-        return <DashboardScreen {...common} profile={profile} unreadCount={unreadCount} />;
+        return <DashboardScreen {...common} profile={profile} schedules={schedules} homeSummary={homeSummary} unreadCount={unreadCount} />;
     }
   };
 

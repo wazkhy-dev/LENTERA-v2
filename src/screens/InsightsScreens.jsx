@@ -10,7 +10,7 @@ import {
   staggerContainer,
   fadeUpItem,
 } from '../components/ui';
-import { WEEKLY_BARS } from '../data/mockData';
+import { getDayShortLabel, formatShortDate } from '../utils/dateUtils';
 
 const CONFETTI = [
   { tx: '-75px', ty: '-40px', rot: '140deg', color: '#EE5E14' },
@@ -121,14 +121,29 @@ export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
   );
 }
 
-export function ProgressScreen() {
-  const [hovered, setHovered] = useState('Kam');
-  const activeBar = WEEKLY_BARS.find((b) => b.day === hovered) || WEEKLY_BARS[3];
-
-  const subjects = [
-    { name: 'Matematika', pct: 78 },
-    { name: 'Fisika', pct: 45 },
+export function ProgressScreen({ tasks = [], sessions = [], homeSummary }) {
+  const bars = homeSummary?.weeklyBars || [
+    { day: 'Sen', minutes: 0, value: 8 },
+    { day: 'Sel', minutes: 0, value: 8 },
+    { day: 'Rab', minutes: 0, value: 8 },
+    { day: 'Kam', minutes: 0, value: 8 },
+    { day: 'Jum', minutes: 0, value: 8 },
+    { day: 'Sab', minutes: 0, value: 8 },
+    { day: 'Min', minutes: 0, value: 8 },
   ];
+  const [hovered, setHovered] = useState(() => getDayShortLabel());
+  const activeBar = bars.find((b) => b.day === hovered) || bars[0];
+
+  const activeTasks = tasks.filter((t) => t.statusTab !== 'archived');
+  const subjectNames = Array.from(new Set(['Matematika', 'Fisika', ...activeTasks.map((t) => t.subject)]));
+  const subjects = subjectNames.map((name) => {
+    const subTasks = activeTasks.filter((t) => t.subject.toLowerCase() === name.toLowerCase());
+    const pct =
+      subTasks.length > 0
+        ? Math.round(subTasks.reduce((s, t) => s + Number(t.progress || 0), 0) / subTasks.length)
+        : 0;
+    return { name, pct };
+  });
 
   return (
     <div className="screen">
@@ -154,7 +169,7 @@ export function ProgressScreen() {
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', alignItems: 'end', height: 128, gap: 8, paddingTop: 10 }}>
-            {WEEKLY_BARS.map((b, i) => {
+            {bars.map((b, i) => {
               const isSelected = hovered === b.day;
               return (
                 <button
@@ -210,17 +225,27 @@ export function ProgressScreen() {
         <motion.div variants={fadeUpItem} className="card">
           <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>Saran AI</div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
-            Coba sesi pendek 20 menit untuk Fisika supaya pemahaman Hukum II Newton makin seimbang.
+            {sessions.length === 0
+              ? 'Belum ada sesi belajar tercatat. Mulai foto soal atau tambah tugas pertamamu untuk mendapat saran AI.'
+              : 'Pertahankan konsistensi sesi belajar harianmu agar penguasaan tiap mata pelajaran merata.'}
           </div>
         </motion.div>
 
         <motion.div variants={fadeUpItem} className="card">
           <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Riwayat belajar</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5 }}>
-            <div style={{ fontWeight: 800, color: 'var(--orange-600)' }}>Hari ini • 1 sesi, 25 menit (Matematika 90%)</div>
-            <div style={{ color: 'var(--muted)' }}>Kemarin • 2 sesi, 50 menit (Matematika &amp; Biologi)</div>
-            <div style={{ color: 'var(--muted)' }}>12 Des • 1 sesi, 25 menit (Fisika Dasar)</div>
-          </div>
+          {sessions.length === 0 ? (
+            <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+              Belum ada riwayat sesi belajar yang selesai.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5 }}>
+              {sessions.map((s, idx) => (
+                <div key={s.id || idx} style={{ fontWeight: idx === 0 ? 800 : 500, color: idx === 0 ? 'var(--orange-600)' : 'var(--muted)' }}>
+                  {s.iso_date ? formatShortDate(s.iso_date) : 'Hari ini'} • {s.duration_minutes || 25} menit ({s.subject} {s.score ?? 90}%)
+                </div>
+              ))}
+            </div>
+          )}
         </motion.div>
       </motion.div>
     </div>
@@ -324,7 +349,7 @@ export function NotificationsScreen({ notifications, onMarkAllRead, onReadOne, o
   );
 }
 
-export function ProfileScreen({ profile, onNavigate, onBack, onConfirm, onToast }) {
+export function ProfileScreen({ profile, onLogout, onNavigate, onBack, onConfirm, onToast }) {
   const [toggles, setToggles] = useState({
     deadline: true,
     afternoon: true,
@@ -372,7 +397,7 @@ export function ProfileScreen({ profile, onNavigate, onBack, onConfirm, onToast 
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 800 }}>{profile.name}</div>
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-secondary)' }}>{profile.grade}</div>
-              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>rezqa.student@gmail.com</div>
+              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>{profile.email || 'rezqa.student@gmail.com'}</div>
             </div>
             <button
               type="button"
@@ -385,9 +410,9 @@ export function ProfileScreen({ profile, onNavigate, onBack, onConfirm, onToast 
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             {[
-              { val: '6 Hari', lbl: 'Streak' },
-              { val: '235 XP', lbl: 'Poin Belajar' },
-              { val: '3 Mapel', lbl: 'Prioritas' },
+              { val: `${profile.streakDays ?? 0} Hari`, lbl: 'Streak' },
+              { val: `${profile.xpPoints ?? 0} XP`, lbl: 'Poin Belajar' },
+              { val: `${profile.subjectsList?.length || 3} Mapel`, lbl: 'Prioritas' },
             ].map((st) => (
               <div key={st.lbl} className="card-soft" style={{ textAlign: 'center', padding: '10px 6px' }}>
                 <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>{st.val}</div>
@@ -439,7 +464,8 @@ export function ProfileScreen({ profile, onNavigate, onBack, onConfirm, onToast 
                 message: 'Kamu perlu masuk lagi untuk melanjutkan progres belajarmu.',
                 confirmLabel: 'Keluar',
                 danger: true,
-                onConfirm: () => {
+                onConfirm: async () => {
+                  if (onLogout) await onLogout();
                   onToast('Berhasil keluar dari akun');
                   onNavigate('login', { reset: true });
                 },

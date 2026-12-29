@@ -1,29 +1,44 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CubeWatermark, GoogleLogo, BackButton, staggerContainer, fadeUpItem } from '../components/ui';
+import { useLentera } from '../context/LenteraContext';
 
 export function LoginScreen({ onNavigate, onToast }) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const { isSupabaseConfigured, login, register, loginWithGoogle, resetPassword } = useLentera();
+  const [mode, setMode] = useState('login');
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState(isSupabaseConfigured ? '' : 'rezqa.student@gmail.com');
+  const [password, setPassword] = useState(isSupabaseConfigured ? '' : 'lentera123');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!username.trim() || !password.trim()) {
-      setError('Username dan password wajib diisi');
-      setShakeKey((k) => k + 1);
-      return;
-    }
     setError('');
     setLoading(true);
-    setTimeout(() => {
+    try {
+      if (mode === 'register') {
+        const res = await register({ name, email: username, password });
+        if (res?.needsEmailConfirm) {
+          onToast(`Cek email ${res.email} untuk verifikasi Supabase!`);
+          setMode('login');
+        } else {
+          onToast(`Akun ${name} siap! Yuk lengkapi profil.`);
+          onNavigate('onboarding');
+        }
+      } else {
+        const res = await login({ identifier: username, password });
+        onToast(`Selamat datang kembali, ${res?.profile?.name || 'Pelajar'}!`);
+        onNavigate('dashboard');
+      }
+    } catch (err) {
+      setError(err.message || 'Gagal autentikasi');
+      setShakeKey((k) => k + 1);
+    } finally {
       setLoading(false);
-      onToast(`Selamat datang kembali, ${username.trim()}!`);
-      onNavigate('dashboard');
-    }, 900);
+    }
   };
 
   return (
@@ -74,8 +89,24 @@ export function LoginScreen({ onNavigate, onToast }) {
             boxShadow: '0 20px 44px rgba(126, 52, 13, 0.16)',
           }}
         >
+          {mode === 'register' && (
+            <div style={{ marginBottom: 12 }}>
+              <label className="field-label" htmlFor="login-name">Nama Panggilan</label>
+              <input
+                id="login-name"
+                type="text"
+                className="input-pill"
+                placeholder="Masukkan nama panggilan"
+                value={name}
+                onChange={(e) => { setName(e.target.value); setError(''); }}
+              />
+            </div>
+          )}
+
           <div style={{ marginBottom: 14 }}>
-            <label className="field-label" htmlFor="login-user">Username</label>
+            <label className="field-label" htmlFor="login-user">
+              {mode === 'register' ? 'Email Pelajar' : 'Username atau Email'}
+            </label>
             <input
               id="login-user"
               type="text"
@@ -134,13 +165,22 @@ export function LoginScreen({ onNavigate, onToast }) {
           )}
 
           <div style={{ textAlign: 'right', marginBottom: 16 }}>
-            <button
-              type="button"
-              onClick={() => onToast('Tautan reset password dikirim ke email')}
-              style={{ fontSize: 11, fontWeight: 700, color: 'var(--orange-500)' }}
-            >
-              Lupa password?
-            </button>
+            {mode === 'login' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const msg = await resetPassword(username);
+                    onToast(msg);
+                  } catch (err) {
+                    setError(err.message);
+                  }
+                }}
+                style={{ fontSize: 11, fontWeight: 700, color: 'var(--orange-500)' }}
+              >
+                Lupa password?
+              </button>
+            )}
           </div>
 
           <motion.button
@@ -165,6 +205,8 @@ export function LoginScreen({ onNavigate, onToast }) {
                 />
                 Memproses...
               </>
+            ) : mode === 'register' ? (
+              'Daftar Akun'
             ) : (
               'Masuk'
             )}
@@ -189,9 +231,16 @@ export function LoginScreen({ onNavigate, onToast }) {
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
-            onClick={() => {
-              onToast('Terhubung dengan Google Sign-In');
-              onNavigate('dashboard');
+            onClick={async () => {
+              try {
+                const res = await loginWithGoogle();
+                if (!res?.redirecting) {
+                  onToast('Terhubung dengan Google Sign-In');
+                  onNavigate('dashboard');
+                }
+              } catch (err) {
+                setError(err.message);
+              }
             }}
             className="btn-secondary"
             style={{ color: 'var(--ink)', borderColor: 'var(--line)', height: 44 }}
@@ -201,14 +250,29 @@ export function LoginScreen({ onNavigate, onToast }) {
           </motion.button>
 
           <p style={{ textAlign: 'center', margin: '18px 0 0', fontSize: 11.5, color: 'var(--muted)' }}>
-            Belum punya akun?{' '}
-            <button
-              type="button"
-              onClick={() => onNavigate('onboarding')}
-              style={{ color: 'var(--orange-500)', fontWeight: 700 }}
-            >
-              Daftar sekarang
-            </button>
+            {mode === 'register' ? (
+              <>
+                Sudah punya akun?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setMode('login'); setError(''); }}
+                  style={{ color: 'var(--orange-500)', fontWeight: 700 }}
+                >
+                  Masuk sekarang
+                </button>
+              </>
+            ) : (
+              <>
+                Belum punya akun?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setMode('register'); setError(''); }}
+                  style={{ color: 'var(--orange-500)', fontWeight: 700 }}
+                >
+                  Daftar sekarang
+                </button>
+              </>
+            )}
           </p>
         </motion.form>
       </motion.div>

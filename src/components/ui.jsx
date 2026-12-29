@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home,
@@ -223,54 +223,68 @@ export function DonutChart({ percent = 80, size = 88 }) {
   );
 }
 
-export function SparklineChart() {
-  const path = 'M6 54 L36 42 L68 48 L100 28 L130 33 L160 14 L182 26';
-  const area = `${path} L182 66 L6 66 Z`;
-  const dots = [
-    { cx: 100, cy: 28 },
-    { cx: 160, cy: 14 },
-  ];
+export function SparklineChart({ weeklyBars = [] }) {
+  const mins = weeklyBars.length === 7 ? weeklyBars.map((b) => Number(b.minutes || 0)) : [0, 0, 0, 0, 0, 0, 0];
+  const hasActivity = mins.some((m) => m > 0);
+  const maxVal = Math.max(45, ...mins);
+  const xs = [8, 37, 66, 95, 124, 153, 182];
+  const ys = mins.map((m) => (hasActivity ? Math.round(58 - (m / maxVal) * 44) : 54));
+
+  const path = xs.map((x, i) => `${i === 0 ? 'M' : 'L'}${x} ${ys[i]}`).join(' ');
+  const area = `${path} L182 66 L8 66 Z`;
+  const activeDots = xs
+    .map((cx, i) => ({ cx, cy: ys[i], val: mins[i] }))
+    .filter((d) => d.val > 0);
+
   return (
-    <svg viewBox="0 0 188 70" style={{ width: '100%', height: 70, overflow: 'visible' }}>
-      <defs>
-        <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#EE5E14" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#EE5E14" stopOpacity="0.01" />
-        </linearGradient>
-      </defs>
-      <motion.path
-        d={area}
-        fill="url(#sparkFill)"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.8, delay: 0.35 }}
-      />
-      <motion.path
-        d={path}
-        fill="none"
-        stroke="#EE5E14"
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        initial={{ pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1], delay: 0.12 }}
-      />
-      {dots.map((d, i) => (
-        <motion.circle
-          key={i}
-          cx={d.cx}
-          cy={d.cy}
-          r={i === 1 ? 4.5 : 3.5}
-          fill="#FFFFFF"
-          stroke="#EE5E14"
-          strokeWidth="2.5"
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 18, delay: 0.65 + i * 0.15 }}
+    <div>
+      <svg viewBox="0 0 190 70" style={{ width: '100%', height: 70, overflow: 'visible' }}>
+        <defs>
+          <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#EE5E14" stopOpacity={hasActivity ? '0.24' : '0.06'} />
+            <stop offset="100%" stopColor="#EE5E14" stopOpacity="0.01" />
+          </linearGradient>
+        </defs>
+        <motion.path
+          d={area}
+          fill="url(#sparkFill)"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.6 }}
         />
-      ))}
-    </svg>
+        <motion.path
+          d={path}
+          fill="none"
+          stroke={hasActivity ? '#EE5E14' : '#E5C6B0'}
+          strokeWidth="2.6"
+          strokeDasharray={hasActivity ? undefined : '5 5'}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+        />
+        {activeDots.map((d, i) => (
+          <motion.circle
+            key={i}
+            cx={d.cx}
+            cy={d.cy}
+            r={4}
+            fill="#FFFFFF"
+            stroke="#EE5E14"
+            strokeWidth="2.4"
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 18, delay: 0.3 + i * 0.08 }}
+          />
+        ))}
+      </svg>
+      {!hasActivity && (
+        <div style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', marginTop: 2 }}>
+          Belum ada sesi belajar tercatat minggu ini
+        </div>
+      )}
+    </div>
   );
 }
 

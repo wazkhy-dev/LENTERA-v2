@@ -233,11 +233,40 @@ export function DesktopAiChat({ params, onNavigate }) {
             </div>
 
             <div style={{ display: 'flex', gap: 8 }}>
-              {tabs.map((t) => (
-                <button key={t} type="button" onClick={() => setTab(t)} className={`d-pill ${tab === t ? 'active' : ''}`}>
-                  {t}
-                </button>
-              ))}
+              {tabs.map((t) => {
+                const active = tab === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTab(t)}
+                    className="d-pill"
+                    style={{
+                      position: 'relative',
+                      zIndex: 1,
+                      color: active ? '#fff' : 'var(--d-ink-2)',
+                      background: active ? 'transparent' : 'var(--d-cream-soft)',
+                      borderColor: active ? 'transparent' : 'var(--d-line)',
+                    }}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="dChatTabPill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          borderRadius: 999,
+                          background: 'var(--d-grad-btn)',
+                          zIndex: -1,
+                          boxShadow: '0 4px 12px rgba(238, 94, 20, 0.24)',
+                        }}
+                      />
+                    )}
+                    {t}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -274,11 +303,30 @@ export function DesktopAiChat({ params, onNavigate }) {
                 </motion.div>
               ))}
             </AnimatePresence>
-            {typing && (
-              <div style={{ fontSize: 12, color: 'var(--d-muted)', fontWeight: 600, marginLeft: 40 }}>
-                Lentera AI sedang menyusun bimbingan...
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                background: '#fff',
+                padding: '8px 14px',
+                borderRadius: 999,
+                alignSelf: 'flex-start',
+                marginLeft: 40,
+                boxShadow: 'var(--d-shadow)',
+              }}
+            >
+              <div className="d-typing-dots">
+                <span />
+                <span />
+                <span />
               </div>
-            )}
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--d-muted)' }}>
+                {typing ? 'Lentera AI sedang menyusun bimbingan...' : 'AI siap membimbing...'}
+              </span>
+            </motion.div>
           </div>
 
           <div style={{ padding: '12px 20px 16px', borderTop: '1px solid var(--d-line)', background: '#fff' }}>
@@ -341,8 +389,16 @@ export function DesktopAiChat({ params, onNavigate }) {
 }
 
 /* ============ H. DESKTOP UPLOAD TUGAS ============ */
-export function DesktopUpload({ onNavigate, onToast }) {
+export function DesktopUpload({ onAddTask, onNavigate, onToast }) {
   const [captured, setCaptured] = useState(true);
+  const [flash, setFlash] = useState(false);
+
+  const triggerCapture = (msg) => {
+    setFlash(true);
+    setCaptured(true);
+    onToast(msg);
+    setTimeout(() => setFlash(false), 320);
+  };
 
   return (
     <div className="d-container">
@@ -367,8 +423,20 @@ export function DesktopUpload({ onNavigate, onToast }) {
             flexDirection: 'column',
             justifyContent: 'space-between',
             position: 'relative',
+            overflow: 'hidden',
           }}
         >
+          <AnimatePresence>
+            {flash && (
+              <motion.div
+                initial={{ opacity: 0.9 }}
+                animate={{ opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                style={{ position: 'absolute', inset: 0, background: '#fff', zIndex: 20, pointerEvents: 'none' }}
+              />
+            )}
+          </AnimatePresence>
           <div style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#FFE8D7', opacity: 0.85 }}>
             Pastikan tulisan dan rumus terlihat terang
           </div>
@@ -398,12 +466,14 @@ export function DesktopUpload({ onNavigate, onToast }) {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18 }}>
-            <button type="button" className="d-btn-white" onClick={() => { setCaptured(true); onToast('Gambar soal dimuat dari galeri'); }}>
+            <button type="button" className="d-btn-white" onClick={() => triggerCapture('Gambar soal dimuat dari galeri')}>
               <ImageIcon size={15} /> Pilih Galeri
             </button>
-            <button
+            <motion.button
               type="button"
-              onClick={() => { setCaptured(true); onToast('Foto soal berhasil diambil!'); }}
+              whileHover={{ scale: 1.07 }}
+              whileTap={{ scale: 0.9 }}
+              onClick={() => triggerCapture('Foto soal berhasil diambil!')}
               style={{
                 width: 56,
                 height: 56,
@@ -417,8 +487,8 @@ export function DesktopUpload({ onNavigate, onToast }) {
               aria-label="Potret soal"
             >
               <Camera size={22} />
-            </button>
-            <button type="button" className="d-btn-white" onClick={() => { setCaptured(true); onToast('File soal berhasil diunggah'); }}>
+            </motion.button>
+            <button type="button" className="d-btn-white" onClick={() => triggerCapture('File soal berhasil diunggah')}>
               <Upload size={15} /> Unggah File
             </button>
           </div>
@@ -462,8 +532,21 @@ export function DesktopUpload({ onNavigate, onToast }) {
             className="d-btn-primary"
             style={{ width: '100%' }}
             disabled={!captured}
-            onClick={() => {
-              onToast('Analisis AI 100% selesai!');
+            onClick={async () => {
+              if (onAddTask) {
+                try {
+                  await onAddTask({
+                    title: 'Persamaan Linear 3x + 7 = 22',
+                    subject: 'Matematika',
+                    desc: 'Hasil pindai kamera • Tentukan nilai x beserta langkahnya.',
+                    progress: 10,
+                    target: 'analysis',
+                  });
+                } catch {
+                  // ignore duplicate/offline errors
+                }
+              }
+              onToast('Soal disimpan ke My Tasks & Analisis AI 100% selesai!');
               onNavigate('analysis');
             }}
           >

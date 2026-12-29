@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
+import { LenteraProvider } from './context/LenteraContext.jsx';
 import DesktopApp from './desktop/DesktopApp.jsx';
 import MobileApp from './MobileApp.jsx';
 
@@ -9,7 +10,6 @@ export default function App() {
   const [isNarrow, setIsNarrow] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT : false
   );
-  // null = auto (follows screen width), 'desktop' or 'mobile' = manual override
   const [manualMode, setManualMode] = useState(null);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export default function App() {
   const activeMode = manualMode ?? (isNarrow ? 'mobile' : 'desktop');
 
   return (
-    <>
+    <LenteraProvider>
       {activeMode === 'mobile' ? <MobileApp /> : <DesktopApp />}
 
       <div className="view-switcher" role="group" aria-label="Pilih tampilan">
@@ -43,6 +43,6 @@ export default function App() {
           Mobile
         </button>
       </div>
-    </>
+    </LenteraProvider>
   );
 }

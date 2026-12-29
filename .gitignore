@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment & local embedded PostgreSQL data
+.env
+server/data/

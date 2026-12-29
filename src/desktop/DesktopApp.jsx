@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import './desktop.css';
 import { SparkleIcon } from '../components/ui';
-import { DESKTOP_INITIAL_TASKS, DESKTOP_INITIAL_EVENTS, DESKTOP_INITIAL_NOTIFS } from './desktopData';
+import { useLentera } from '../context/LenteraContext';
 import { DesktopLogin, DesktopOnboarding } from './screens/DesktopAuth';
 import { DesktopDashboard, DesktopCalendar, DesktopReminder, DesktopMyTasks } from './screens/DesktopCore';
 import { DesktopAiHome, DesktopAiChat, DesktopUpload, DesktopAnalysis } from './screens/DesktopAi';
@@ -43,27 +43,42 @@ const ACTIVE_NAV_MAP = {
 };
 
 export default function DesktopApp() {
+  const {
+    authReady,
+    isAuthenticated,
+    profile,
+    setProfile,
+    tasks,
+    schedules: events,
+    sessions,
+    notifications,
+    markAllNotificationsRead,
+    markNotificationRead,
+    homeSummary,
+    logout,
+    addTask,
+    updateTaskProgress,
+    completeTask,
+    archiveTask,
+    deleteTask,
+    addSchedule,
+  } = useLentera();
+
   const [page, setPage] = useState('login');
   const [params, setParams] = useState({});
   const [toast, setToast] = useState(null);
   const [dialog, setDialog] = useState(null);
   const toastTimer = useRef(null);
-
-  const [profile, setProfile] = useState({
-    name: 'Rezqa',
-    level: 'SMA / SMK',
-    kelas: 'Kelas 11',
-    grade: 'SMA / SMK • Kelas 11',
-    subjects: 'Matematika, Fisika, Biologi',
-    subjectsList: ['Matematika', 'Fisika', 'Biologi'],
-    studyTime: 'Sore (16.00-18.00)',
-    aiStyle: 'Bertahap (Sokratik)',
-  });
-
-  const [tasks, setTasks] = useState(DESKTOP_INITIAL_TASKS);
-  const [events, setEvents] = useState(DESKTOP_INITIAL_EVENTS);
-  const [notifications, setNotifications] = useState(DESKTOP_INITIAL_NOTIFS);
   const [lastScore, setLastScore] = useState(90);
+
+  React.useEffect(() => {
+    if (!authReady) return;
+    if (isAuthenticated && page === 'login') {
+      setPage('dashboard');
+    } else if (!isAuthenticated && page !== 'login' && page !== 'onboarding') {
+      setPage('login');
+    }
+  }, [authReady, isAuthenticated, page]);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -93,23 +108,31 @@ export default function DesktopApp() {
     { id: 'profile', label: 'Profil & Pengaturan', icon: User },
   ];
 
-  const handleArchiveTask = (id) => {
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, statusTab: 'archived', status: 'Arsip' } : t)));
-    showToast('Tugas dipindahkan ke tab Arsip');
+  const handleArchiveTask = async (id, restore = false) => {
+    try {
+      await archiveTask(id, restore);
+      showToast(restore ? 'Tugas dipulihkan dari Arsip' : 'Tugas dipindahkan ke tab Arsip');
+    } catch (err) {
+      showToast(err.message || 'Gagal memperbarui arsip tugas');
+    }
   };
 
-  const handleDeleteTask = (id) => {
-    setTasks((prev) => prev.filter((t) => t.id !== id));
-    showToast('Tugas dihapus. Statistik progres tetap terjaga.');
+  const handleDeleteTask = async (id) => {
+    try {
+      await deleteTask(id);
+      showToast('Tugas dihapus. Statistik progres tetap terjaga.');
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus tugas');
+    }
   };
 
-  const handleCompleteTask = (id) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, statusTab: 'done', status: 'Tugas Selesai', badge: 'Sudah Dikuasai', progress: 100 } : t
-      )
-    );
-    showToast('Tugas ditandai selesai!');
+  const handleCompleteTask = async (id) => {
+    try {
+      await completeTask(id, lastScore);
+      showToast('Tugas ditandai selesai! (+35 XP)');
+    } catch (err) {
+      showToast(err.message || 'Gagal menyelesaikan tugas');
+    }
   };
 
   const renderPage = () => {
@@ -119,16 +142,19 @@ export default function DesktopApp() {
       case 'onboarding':
         return <DesktopOnboarding profile={profile} setProfile={setProfile} onNavigate={navigate} onToast={showToast} />;
       case 'dashboard':
-        return <DesktopDashboard profile={profile} events={events} onNavigate={navigate} />;
+        return <DesktopDashboard profile={profile} homeSummary={homeSummary} events={events} onNavigate={navigate} />;
       case 'tasks':
         return (
           <DesktopMyTasks
             tasks={tasks}
+            onAddTask={addTask}
+            onUpdateProgress={updateTaskProgress}
             onArchiveTask={handleArchiveTask}
             onDeleteTask={handleDeleteTask}
             onCompleteTask={handleCompleteTask}
             onNavigate={navigate}
             onConfirm={setDialog}
+            onToast={showToast}
           />
         );
       case 'calendar':
@@ -136,8 +162,9 @@ export default function DesktopApp() {
       case 'reminder':
         return (
           <DesktopReminder
+            params={params}
             events={events}
-            onAddEvent={(ev) => setEvents((prev) => [ev, ...prev])}
+            onAddEvent={(ev) => addSchedule(ev)}
             onToast={showToast}
             onNavigate={navigate}
           />
@@ -147,7 +174,7 @@ export default function DesktopApp() {
       case 'chat':
         return <DesktopAiChat params={params} onNavigate={navigate} />;
       case 'upload':
-        return <DesktopUpload onNavigate={navigate} onToast={showToast} />;
+        return <DesktopUpload onAddTask={addTask} onNavigate={navigate} onToast={showToast} />;
       case 'analysis':
         return <DesktopAnalysis onNavigate={navigate} />;
       case 'guided':
@@ -162,17 +189,20 @@ export default function DesktopApp() {
             profile={profile}
             score={lastScore}
             onNavigate={navigate}
-            onCompleteActiveTask={() => handleCompleteTask('t1')}
+            onCompleteActiveTask={() => {
+              const target = tasks.find((t) => t.statusTab === 'in_progress' || t.statusTab === 'pending');
+              if (target) handleCompleteTask(target.id);
+            }}
           />
         );
       case 'progress':
-        return <DesktopProgress onNavigate={navigate} />;
+        return <DesktopProgress tasks={tasks} sessions={sessions} homeSummary={homeSummary} onNavigate={navigate} />;
       case 'notifications':
         return (
           <DesktopNotifications
             notifications={notifications}
-            onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))}
-            onReadOne={(id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)))}
+            onMarkAllRead={markAllNotificationsRead}
+            onReadOne={markNotificationRead}
             onNavigate={navigate}
             onToast={showToast}
           />
@@ -182,13 +212,14 @@ export default function DesktopApp() {
           <DesktopProfile
             profile={profile}
             setProfile={setProfile}
+            onLogout={logout}
             onNavigate={navigate}
             onConfirm={setDialog}
             onToast={showToast}
           />
         );
       default:
-        return <DesktopDashboard profile={profile} events={events} onNavigate={navigate} />;
+        return <DesktopDashboard profile={profile} homeSummary={homeSummary} events={events} onNavigate={navigate} />;
     }
   };
 
@@ -214,24 +245,47 @@ export default function DesktopApp() {
                 </div>
               </button>
 
-              <button type="button" className="d-btn-primary" style={{ width: '100%', height: 42, fontSize: 12.5 }} onClick={() => navigate('upload')}>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                className="d-btn-primary"
+                style={{ width: '100%', height: 42, fontSize: 12.5 }}
+                onClick={() => navigate('upload')}
+              >
                 <Plus size={16} strokeWidth={2.5} /> Mulai Belajar / Tugas
-              </button>
+              </motion.button>
 
               <nav className="d-nav" aria-label="Navigasi utama desktop">
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeNav === item.id;
                   return (
-                    <button
+                    <motion.button
                       key={item.id}
                       type="button"
+                      whileHover={{ x: 3 }}
+                      whileTap={{ scale: 0.98 }}
                       onClick={() => navigate(item.id)}
                       className={`d-nav-btn ${active ? 'active' : ''}`}
+                      style={{ background: 'transparent', zIndex: 1 }}
                     >
+                      {active && (
+                        <motion.span
+                          layoutId="dSidebarActivePill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            borderRadius: 12,
+                            background: 'var(--d-peach-surface)',
+                            zIndex: -1,
+                          }}
+                        />
+                      )}
                       <Icon size={16} strokeWidth={active ? 2.4 : 1.9} />
                       <span>{item.label}</span>
-                    </button>
+                    </motion.button>
                   );
                 })}
               </nav>
