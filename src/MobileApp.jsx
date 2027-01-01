@@ -49,6 +49,7 @@ export default function MobileApp() {
     homeSummary,
     addTask,
     addSchedule,
+    completeTask,
     logout,
   } = useLentera();
 
@@ -89,7 +90,7 @@ export default function MobileApp() {
     }
   }, [authReady, isAuthenticated, screen, triggerMobileSkeleton]);
 
-  const [lastScore, setLastScore] = useState(90);
+  const [lastScore, setLastScore] = useState(null);
 
   const showToast = useCallback((message) => {
     setToast(message);
@@ -122,6 +123,21 @@ export default function MobileApp() {
     [screen, triggerMobileSkeleton]
   );
 
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlTarget = urlParams.get('target');
+    if (urlTarget) {
+      navigate(urlTarget);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    const onNotifNavigate = (e) => {
+      if (e.detail?.target) navigate(e.detail.target);
+    };
+    window.addEventListener('lentera:navigate', onNotifNavigate);
+    return () => window.removeEventListener('lentera:navigate', onNotifNavigate);
+  }, [isAuthenticated, navigate]);
+
   // Browser / hardware back button pops our history
   useEffect(() => {
     const onPop = () => {
@@ -146,9 +162,7 @@ export default function MobileApp() {
     [stack.length, navigate]
   );
 
-  const handleAddSchedule = useCallback((item) => {
-    addSchedule(item);
-  }, [addSchedule]);
+  const handleAddSchedule = useCallback((item) => addSchedule(item), [addSchedule]);
 
   const handleMarkAllRead = useCallback(() => {
     markAllNotificationsRead();
@@ -197,7 +211,7 @@ export default function MobileApp() {
       case 'summary':
         return <SessionSummaryScreen {...common} profile={profile} score={lastScore} />;
       case 'progress':
-        return <ProgressScreen {...common} tasks={tasks} sessions={sessions} homeSummary={homeSummary} />;
+        return <ProgressScreen {...common} onCompleteTask={completeTask} tasks={tasks} sessions={sessions} homeSummary={homeSummary} />;
       case 'notifications':
         return (
           <NotificationsScreen

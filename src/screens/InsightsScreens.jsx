@@ -11,6 +11,8 @@ import {
   fadeUpItem,
 } from '../components/ui';
 import { getDayShortLabel, formatShortDate } from '../utils/dateUtils';
+import { useLentera } from '../context/LenteraContext';
+import { isIosBrowser, isStandalonePwa } from '../services/deviceNotificationService';
 
 const CONFETTI = [
   { tx: '-75px', ty: '-40px', rot: '140deg', color: '#EE5E14' },
@@ -21,7 +23,10 @@ const CONFETTI = [
   { tx: '88px', ty: '12px', rot: '-90deg', color: '#8B5CF6' },
 ];
 
-export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
+export function SessionSummaryScreen({ profile, score: rawScore, onNavigate }) {
+  const { lastFocus } = useLentera();
+  const score = rawScore ?? 0;
+  const minutes = lastFocus ? Math.floor(lastFocus.elapsedSeconds / 60) : 0;
   return (
     <div className="screen" style={{ background: 'linear-gradient(180deg, #FFE8D7 0%, #FFF8F3 45%, #FFF4ED 100%)', padding: '28px 18px 26px' }}>
       <motion.div
@@ -60,7 +65,7 @@ export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
             <div className="card-soft" style={{ textAlign: 'center', padding: '12px 6px' }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>Durasi</div>
               <div style={{ fontSize: 14.5, fontWeight: 800, marginTop: 3 }}>
-                <AnimatedNumber value={25} suffix=" mnt" />
+                <AnimatedNumber value={minutes} suffix=" mnt" />
               </div>
             </div>
             <div className="card-soft" style={{ textAlign: 'center', padding: '12px 6px' }}>
@@ -70,9 +75,9 @@ export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
               </div>
             </div>
             <div className="card-soft" style={{ textAlign: 'center', padding: '12px 6px' }}>
-              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>Poin XP</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>Total XP</div>
               <div style={{ fontSize: 14.5, fontWeight: 800, marginTop: 3 }}>
-                <AnimatedNumber value={35} prefix="+" suffix=" XP" />
+                <AnimatedNumber value={profile.xpPoints} suffix=" XP" />
               </div>
             </div>
           </div>
@@ -81,17 +86,17 @@ export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
             <div style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--orange-500)', letterSpacing: '0.06em', marginBottom: 3 }}>
               MATERI YANG DIPELAJARI
             </div>
-            <div style={{ fontSize: 12.5, fontWeight: 800 }}>Matematika — Persamaan Linear 1 Variabel</div>
+            <div style={{ fontSize: 12.5, fontWeight: 800 }}>{lastFocus ? `${lastFocus.subject} — ${lastFocus.topic}` : 'Belum ada sesi fokus'}</div>
           </div>
 
           <div>
             <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 7 }}>Pencapaian Sesi Ini</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <span className="tag-pill peach" style={{ flex: 1, justifyContent: 'center', padding: '8px 10px' }}>
-                Streak 6 Hari
+                Streak {profile.streakDays} Hari
               </span>
               <span className="tag-pill peach" style={{ flex: 1, justifyContent: 'center', padding: '8px 10px' }}>
-                Pemecah Mandiri
+                Evaluasi {score}%
               </span>
             </div>
           </div>
@@ -99,14 +104,12 @@ export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
           <div className="card-soft">
             <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 4 }}>Rekomendasi Berikutnya dari AI</div>
             <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
-              {score >= 80
-                ? `Konsep aljabarmu sudah kuat (${score}%). Besok sore lanjutkan sesi fokus 20 menit untuk Fisika (Hukum II Newton) agar progres semua mapel rata.`
-                : `Pemahamanmu saat ini ${score}%. Coba ulangi 2 soal latihan Persamaan Linear bareng AI Tutor supaya makin mantap sebelum pindah ke Fisika.`}
+              {score >= 80 ? 'Pemahamanmu sudah kuat. Lanjutkan ke tugas berikutnya.' : 'Ulangi beberapa soal latihan bersama AI Tutor sebelum pindah topik.'}
             </div>
           </div>
 
           <button type="button" className="btn-primary" onClick={() => onNavigate('progress')}>
-            Simpan &amp; Lihat Progres Belajar
+            Lihat Progres Belajar
           </button>
           <button
             type="button"
@@ -121,7 +124,7 @@ export function SessionSummaryScreen({ profile, score = 90, onNavigate }) {
   );
 }
 
-export function ProgressScreen({ tasks = [], sessions = [], homeSummary }) {
+export function ProgressScreen({ tasks = [], sessions = [], homeSummary, onCompleteTask, onToast }) {
   const bars = homeSummary?.weeklyBars || [
     { day: 'Sen', minutes: 0, value: 8 },
     { day: 'Sel', minutes: 0, value: 8 },
@@ -222,6 +225,28 @@ export function ProgressScreen({ tasks = [], sessions = [], homeSummary }) {
           </motion.div>
         ))}
 
+        {activeTasks.some((t) => t.statusTab !== 'done') && (
+          <motion.div variants={fadeUpItem} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 800 }}>Tugas aktif</div>
+            {activeTasks.filter((t) => t.statusTab !== 'done').map((t) => (
+              <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
+                <button
+                  type="button"
+                  className="pill-btn peach"
+                  onClick={() =>
+                    onCompleteTask(t.id)
+                      .then(() => onToast('Tugas selesai! (+35 XP)'))
+                      .catch((err) => onToast(err.message))
+                  }
+                >
+                  Selesai
+                </button>
+              </div>
+            ))}
+          </motion.div>
+        )}
+
         <motion.div variants={fadeUpItem} className="card">
           <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>Saran AI</div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
@@ -241,7 +266,7 @@ export function ProgressScreen({ tasks = [], sessions = [], homeSummary }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5 }}>
               {sessions.map((s, idx) => (
                 <div key={s.id || idx} style={{ fontWeight: idx === 0 ? 800 : 500, color: idx === 0 ? 'var(--orange-600)' : 'var(--muted)' }}>
-                  {s.iso_date ? formatShortDate(s.iso_date) : 'Hari ini'} • {s.duration_minutes || 25} menit ({s.subject} {s.score ?? 90}%)
+                  {s.iso_date ? formatShortDate(s.iso_date) : 'Hari ini'} • {s.duration_minutes ? `${s.duration_minutes} menit` : 'tugas selesai'} ({s.subject}{s.score != null ? ` ${s.score}%` : ''})
                 </div>
               ))}
             </div>
@@ -254,6 +279,7 @@ export function ProgressScreen({ tasks = [], sessions = [], homeSummary }) {
 
 export function NotificationsScreen({ notifications, onMarkAllRead, onReadOne, onNavigate, onBack, onToast }) {
   const allRead = notifications.every((n) => !n.unread);
+  const { deviceNotifEnabled, toggleDeviceNotifications, sendTestDeviceNotification } = useLentera();
 
   return (
     <div className="screen">
@@ -287,6 +313,49 @@ export function NotificationsScreen({ notifications, onMarkAllRead, onReadOne, o
         animate="show"
         className="screen-body overlap-header with-nav"
       >
+        <motion.div
+          variants={fadeUpItem}
+          className="card"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '12px 14px',
+            border: '1px solid rgba(238, 94, 20, 0.22)',
+            background: 'linear-gradient(135deg, #FFF8F2 0%, #FFEFE3 100%)',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink)' }}>
+              {deviceNotifEnabled ? 'Notifikasi Perangkat Aktif' : 'Notifikasi ke Layar HP / Laptop'}
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2, lineHeight: 1.35 }}>
+              {deviceNotifEnabled
+                ? 'Pengingat baru akan memunculkan pop-up di layar perangkatmu.'
+                : 'Izinkan browser agar pengingat muncul di luar aplikasi.'}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="pill-btn orange"
+            style={{ flexShrink: 0 }}
+            onClick={() =>
+              (deviceNotifEnabled ? sendTestDeviceNotification() : toggleDeviceNotifications(true))
+                .then(() =>
+                  onToast(
+                    deviceNotifEnabled
+                      ? 'Pop-up tes dikirim ke perangkat!'
+                      : 'Notifikasi perangkat berhasil diaktifkan!'
+                  )
+                )
+                .catch((err) => onToast(err.message))
+            }
+          >
+            {deviceNotifEnabled ? 'Tes Pop-up' : 'Aktifkan'}
+          </button>
+        </motion.div>
+
         {allRead && (
           <motion.div
             variants={fadeUpItem}
@@ -350,11 +419,15 @@ export function NotificationsScreen({ notifications, onMarkAllRead, onReadOne, o
 }
 
 export function ProfileScreen({ profile, onLogout, onNavigate, onBack, onConfirm, onToast }) {
-  const [toggles, setToggles] = useState({
-    deadline: true,
-    afternoon: true,
-    weekly: true,
-  });
+  const {
+    settings,
+    updateSettings,
+    deviceNotifEnabled,
+    deviceNotifPermission,
+    toggleDeviceNotifications,
+    sendTestDeviceNotification,
+  } = useLentera();
+  const showIosPwaHint = isIosBrowser() && !isStandalonePwa();
 
   return (
     <div className="screen">
@@ -397,7 +470,7 @@ export function ProfileScreen({ profile, onLogout, onNavigate, onBack, onConfirm
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 800 }}>{profile.name}</div>
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-secondary)' }}>{profile.grade}</div>
-              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>{profile.email || 'rezqa.student@gmail.com'}</div>
+              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>{profile.email}</div>
             </div>
             <button
               type="button"
@@ -424,16 +497,76 @@ export function ProfileScreen({ profile, onLogout, onNavigate, onBack, onConfirm
 
         <motion.div variants={fadeUpItem} className="card">
           <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 6 }}>Preferensi &amp; Notifikasi</div>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink)' }}>Target Fokus Harian: 45 Menit</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink)' }}>Target Fokus Harian: {profile.dailyTargetMinutes} Menit</div>
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--orange-500)', marginBottom: 12 }}>
-            Gaya AI: Bertahap (Sokratik)
+            Gaya AI: {profile.aiStyle}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div
+              className="card-soft"
+              style={{
+                padding: '12px 13px',
+                border: '1px solid rgba(238, 94, 20, 0.24)',
+                background: 'linear-gradient(135deg, #FFF8F2 0%, #FFEFE3 100%)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink)' }}>
+                    Pop-up Notifikasi ke Device
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 1 }}>
+                    {deviceNotifEnabled
+                      ? 'Muncul di bar notifikasi HP / Windows'
+                      : deviceNotifPermission === 'denied'
+                        ? 'Diblokir di pengaturan browser'
+                        : 'Aktifkan izin notifikasi browser'}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={deviceNotifEnabled}
+                  onChange={(val) =>
+                    toggleDeviceNotifications(val)
+                      .then((on) =>
+                        onToast(
+                          on
+                            ? 'Notifikasi perangkat diaktifkan!'
+                            : 'Notifikasi perangkat dinonaktifkan'
+                        )
+                      )
+                      .catch((err) => onToast(err.message))
+                  }
+                  label="Pop-up Notifikasi ke Device"
+                />
+              </div>
+              {showIosPwaHint && (
+                <div style={{ fontSize: 10.5, color: 'var(--orange-600)', lineHeight: 1.35 }}>
+                  Tips iPhone/iPad: ketuk tombol Bagikan (Share) di Safari lalu pilih &quot;Add to Home Screen&quot; agar notifikasi iOS aktif.
+                </div>
+              )}
+              <div>
+                <button
+                  type="button"
+                  className="pill-btn peach"
+                  onClick={() =>
+                    sendTestDeviceNotification()
+                      .then(() => onToast('Pop-up tes dikirim ke layar perangkat!'))
+                      .catch((err) => onToast(err.message))
+                  }
+                >
+                  Kirim Tes Pop-up ke Layar
+                </button>
+              </div>
+            </div>
+
             {[
               { key: 'deadline', label: 'Pengingat Deadline Tugas' },
-              { key: 'afternoon', label: 'Jadwal Belajar Sore (16.00)' },
-              { key: 'weekly', label: 'Saran Materi Mingguan AI' },
+              { key: 'daily', label: 'Ajakan Belajar Sore (16.00)' },
+              { key: 'weekly', label: 'Ringkasan Mingguan' },
             ].map((item) => (
               <div
                 key={item.key}
@@ -442,8 +575,8 @@ export function ProfileScreen({ profile, onLogout, onNavigate, onBack, onConfirm
               >
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)' }}>{item.label}</span>
                 <ToggleSwitch
-                  checked={toggles[item.key]}
-                  onChange={(val) => setToggles({ ...toggles, [item.key]: val })}
+                  checked={settings[item.key]}
+                  onChange={(val) => updateSettings({ [item.key]: val }).catch((err) => onToast(err.message))}
                   label={item.label}
                 />
               </div>
@@ -454,7 +587,7 @@ export function ProfileScreen({ profile, onLogout, onNavigate, onBack, onConfirm
         <motion.div variants={fadeUpItem} className="card">
           <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 3 }}>Pengaturan Akun</div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 12 }}>
-            Google Sign-In Terhubung • Sinkronisasi Aktif
+            Masuk sebagai {profile.email}
           </div>
           <button
             type="button"

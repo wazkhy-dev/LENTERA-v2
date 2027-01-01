@@ -11,8 +11,8 @@ export function DesktopLogin({ onNavigate, onToast }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
-  const [email, setEmail] = useState(isSupabaseConfigured ? '' : 'rezqa.student@gmail.com');
-  const [password, setPassword] = useState(isSupabaseConfigured ? '' : 'lentera123');
+  const [email, setEmail] = useState(!isSupabaseConfigured && import.meta.env.DEV ? 'rezqa.student@gmail.com' : '');
+  const [password, setPassword] = useState(!isSupabaseConfigured && import.meta.env.DEV ? 'lentera123' : '');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -242,7 +242,7 @@ export function DesktopLogin({ onNavigate, onToast }) {
               className="d-input"
               value={email}
               onChange={(e) => { setEmail(e.target.value); setError(''); }}
-              placeholder="rezqa.student@gmail.com"
+              placeholder="nama@email.com"
             />
           </div>
 

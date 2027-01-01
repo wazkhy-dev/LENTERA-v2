@@ -4,6 +4,7 @@ import { Bell, ArrowRight, LogOut } from 'lucide-react';
 import { CubeWatermark } from '../../components/ui';
 import { getDayShortLabel, formatShortDate } from '../../utils/dateUtils';
 import { EDUCATION_LEVELS, GRADES_BY_LEVEL } from '../../data/mockData';
+import { useLentera } from '../../context/LenteraContext';
 
 /* ============ N. DESKTOP LEARNING PROGRESS ============ */
 export function DesktopProgress({ tasks = [], sessions = [], homeSummary, onNavigate }) {
@@ -133,16 +134,16 @@ export function DesktopProgress({ tasks = [], sessions = [], homeSummary, onNavi
               </div>
             ) : (
               sessions.map((ls, idx) => {
-                const ok = Number(ls.score ?? 90) >= 75;
+                const ok = ls.score == null || Number(ls.score) >= 75;
                 return (
                   <div key={ls.id || idx} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontSize: 12.5, fontWeight: 800 }}>
-                        {ls.iso_date ? formatShortDate(ls.iso_date) : 'Hari ini'} • {ls.duration_minutes || 25} mnt • {ls.subject}
+                        {ls.iso_date ? formatShortDate(ls.iso_date) : 'Hari ini'} • {ls.duration_minutes ? `${ls.duration_minutes} mnt` : 'Tugas selesai'} • {ls.subject}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>{ls.topic}</div>
                     </div>
-                    <span className={`d-pill ${ok ? 'mint' : 'peach'}`}>{ls.score ?? 90}%</span>
+                    <span className={`d-pill ${ok ? 'mint' : 'peach'}`}>{ls.score != null ? `${ls.score}%` : '✓'}</span>
                   </div>
                 );
               })
@@ -158,6 +159,12 @@ export function DesktopProgress({ tasks = [], sessions = [], homeSummary, onNavi
 export function DesktopNotifications({ notifications, onMarkAllRead, onReadOne, onNavigate, onToast }) {
   const [filter, setFilter] = useState('all');
   const [selectedId, setSelectedId] = useState(notifications[0]?.id || null);
+  const {
+    deviceNotifEnabled,
+    deviceNotifPermission,
+    toggleDeviceNotifications,
+    sendTestDeviceNotification,
+  } = useLentera();
 
   const unreadCount = notifications.filter((n) => n.unread).length;
   const visible = filter === 'unread' ? notifications.filter((n) => n.unread) : notifications;
@@ -303,7 +310,46 @@ export function DesktopNotifications({ notifications, onMarkAllRead, onReadOne, 
             <div style={{ fontSize: 12, color: 'var(--d-muted)', margin: '4px 0 12px' }}>
               {unreadCount === 0 ? 'Semua pengingat tugas dan kabar belajarmu sudah selesai dibaca dengan rapi.' : `Masih ada ${unreadCount} pengingat belum dibaca.`}
             </div>
-            <span className="d-pill peach">{unreadCount === 0 ? 'Semua Terbaca' : `${unreadCount} Belum Dibaca`}</span>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="d-pill peach">{unreadCount === 0 ? 'Semua Terbaca' : `${unreadCount} Belum Dibaca`}</span>
+              <span className={`d-pill ${deviceNotifEnabled ? 'mint' : 'peach'}`}>
+                {deviceNotifEnabled ? 'Pop-up Layar Aktif' : 'Pop-up Layar Nonaktif'}
+              </span>
+            </div>
+            <div style={{ marginTop: 14, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {!deviceNotifEnabled ? (
+                <button
+                  type="button"
+                  className="d-btn-primary"
+                  style={{ height: 38, fontSize: 12, padding: '0 16px' }}
+                  onClick={() =>
+                    toggleDeviceNotifications(true)
+                      .then(() => onToast('Pop-up notifikasi layar berhasil diaktifkan!'))
+                      .catch((err) => onToast(err.message))
+                  }
+                >
+                  <Bell size={14} /> Aktifkan Notifikasi ke Device
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="d-btn-secondary"
+                  style={{ height: 36, fontSize: 12, padding: '0 14px' }}
+                  onClick={() =>
+                    sendTestDeviceNotification()
+                      .then(() => onToast('Pop-up tes dikirim ke layar perangkatmu!'))
+                      .catch((err) => onToast(err.message))
+                  }
+                >
+                  <Bell size={14} /> Tes Pop-up ke Layar
+                </button>
+              )}
+            </div>
+            {deviceNotifPermission === 'denied' && (
+              <div style={{ fontSize: 11, color: 'var(--d-danger)', marginTop: 8, lineHeight: 1.4 }}>
+                Izin diblokir browser. Klik ikon pengaturan di sebelah kiri URL untuk mengizinkan Notifications.
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -316,18 +362,20 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
   const [name, setName] = useState(profile.name);
   const [level, setLevel] = useState(profile.level || 'SMA / SMK');
   const [kelas, setKelas] = useState(profile.kelas || 'Kelas 11');
-  const [toggles, setToggles] = useState({
-    deadline: true,
-    daily: true,
-    aiTopic: true,
-    weeklyReport: false,
-  });
+  const {
+    settings,
+    updateSettings,
+    deviceNotifEnabled,
+    deviceNotifPermission,
+    toggleDeviceNotifications,
+    sendTestDeviceNotification,
+  } = useLentera();
 
   const handleSave = (e) => {
     e.preventDefault();
     setProfile({
       ...profile,
-      name: name.trim() || 'Rezqa',
+      name: name.trim() || profile.name,
       level,
       kelas,
       grade: `${level} • ${kelas}`,
@@ -356,7 +404,7 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
             <div>
               <div style={{ fontSize: 18, fontWeight: 800 }}>{name}</div>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--d-ink-2)' }}>{level} • {kelas}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--d-muted)' }}>rezqa.student@gmail.com</div>
+              <div style={{ fontSize: 11.5, color: 'var(--d-muted)' }}>{profile.email}</div>
             </div>
           </div>
 
@@ -419,8 +467,8 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
           <div>
             <div className="d-label">Preferensi Target Fokus &amp; Gaya AI</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className="d-pill peach">Target: 45 Menit / Hari</span>
-              <span className="d-pill active">AI: Bertahap (Sokratik)</span>
+              <span className="d-pill peach">Target: {profile.dailyTargetMinutes} Menit / Hari</span>
+              <span className="d-pill active">AI: {profile.aiStyle}</span>
             </div>
           </div>
 
@@ -432,12 +480,78 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
         {/* Right Notification Toggles & Account */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="d-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 className="d-section-title">Pengaturan Notifikasi</h2>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <h2 className="d-section-title" style={{ margin: 0 }}>Pengaturan Notifikasi</h2>
+              <span className={`d-pill ${deviceNotifEnabled ? 'mint' : 'peach'}`}>
+                {deviceNotifEnabled
+                  ? 'Device Aktif'
+                  : deviceNotifPermission === 'denied'
+                    ? 'Diblokir Browser'
+                    : 'Hanya di Web'}
+              </span>
+            </div>
+
+            <div
+              className="d-card-soft"
+              style={{
+                border: '1px solid rgba(238, 94, 20, 0.24)',
+                background: 'linear-gradient(135deg, #FFF7F1 0%, #FFEFE3 100%)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 800 }}>Pop-up Banner ke Perangkat (Windows / Mac / HP)</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>
+                    Tampilkan notifikasi di luar browser &amp; layar perangkat saat jadwal atau timer fokus selesai
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    toggleDeviceNotifications(!deviceNotifEnabled)
+                      .then((on) =>
+                        onToast(
+                          on
+                            ? 'Notifikasi pop-up ke perangkat aktif!'
+                            : 'Notifikasi pop-up perangkat dinonaktifkan'
+                        )
+                      )
+                      .catch((err) => onToast(err.message))
+                  }
+                  className={`d-toggle ${deviceNotifEnabled ? 'on' : ''}`}
+                  aria-label="Pop-up Banner ke Perangkat"
+                >
+                  <motion.span className="d-toggle-thumb" layout style={{ marginLeft: deviceNotifEnabled ? 'auto' : 0 }} />
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11, color: 'var(--d-muted)' }}>
+                  {deviceNotifPermission === 'denied'
+                    ? 'Izin diblokir di pengaturan URL browser.'
+                    : 'Klik tombol di kanan untuk menguji pop-up ke layarmu.'}
+                </span>
+                <button
+                  type="button"
+                  className="d-btn-secondary"
+                  style={{ height: 32, fontSize: 11.5, padding: '0 12px' }}
+                  onClick={() =>
+                    sendTestDeviceNotification()
+                      .then(() => onToast('Pop-up tes dikirim ke layar perangkat!'))
+                      .catch((err) => onToast(err.message))
+                  }
+                >
+                  <Bell size={13} /> Tes Pop-up Layar
+                </button>
+              </div>
+            </div>
+
             {[
-              { key: 'deadline', title: 'Pengingat Deadline Tugas', desc: 'Notifikasi 30 menit sebelum batas waktu' },
-              { key: 'daily', title: 'Jadwal Belajar Harian', desc: 'Pengingat rutin pukul 16.00 sesuai preferensi' },
-              { key: 'aiTopic', title: 'Rekomendasi Topik dari AI', desc: 'Saran penguatan materi berdasarkan evaluasi' },
-              { key: 'weeklyReport', title: 'Laporan Mingguan Progres', desc: 'Ringkasan statistik belajar setiap Minggu' },
+              { key: 'deadline', title: 'Pengingat Deadline Tugas', desc: 'Notifikasi 30 menit sebelum jadwal dimulai' },
+              { key: 'daily', title: 'Ajakan Belajar Harian', desc: 'Mulai pukul 16.00 bila belum belajar hari itu' },
+              { key: 'weekly', title: 'Laporan Mingguan Progres', desc: 'Ringkasan statistik belajar setiap Minggu' },
             ].map((item) => (
               <div key={item.key} className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <div>
@@ -446,11 +560,11 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
                 </div>
                 <button
                   type="button"
-                  onClick={() => setToggles({ ...toggles, [item.key]: !toggles[item.key] })}
-                  className={`d-toggle ${toggles[item.key] ? 'on' : ''}`}
+                  onClick={() => updateSettings({ [item.key]: !settings[item.key] }).catch((err) => onToast(err.message))}
+                  className={`d-toggle ${settings[item.key] ? 'on' : ''}`}
                   aria-label={item.title}
                 >
-                  <motion.span className="d-toggle-thumb" layout style={{ marginLeft: toggles[item.key] ? 'auto' : 0 }} />
+                  <motion.span className="d-toggle-thumb" layout style={{ marginLeft: settings[item.key] ? 'auto' : 0 }} />
                 </button>
               </div>
             ))}
@@ -460,8 +574,8 @@ export function DesktopProfile({ profile, setProfile, onLogout, onNavigate, onCo
             <h2 className="d-section-title">Pengaturan Akun &amp; Keamanan</h2>
             <div className="d-card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 800 }}>Google Sign-In Terhubung</div>
-                <div style={{ fontSize: 11.5, color: 'var(--d-muted)' }}>rezqa.student@gmail.com • Row-Level Security Aktif</div>
+                <div style={{ fontSize: 13, fontWeight: 800 }}>Akun Aktif</div>
+                <div style={{ fontSize: 11.5, color: 'var(--d-muted)' }}>{profile.email}</div>
               </div>
               <span className="d-pill mint">Aktif</span>
             </div>

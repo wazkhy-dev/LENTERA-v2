@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, Pause, Play, ArrowRight, Lightbulb, AlertCircle } from 'lucide-react';
 import { CubeWatermark, SparkleIcon, AnimatedNumber } from '../../components/ui';
 import { EVALUATION_QUESTIONS, GUIDED_PROBLEMS } from '../../data/mockData';
+import { useLentera } from '../../context/LenteraContext';
+import { useFocusTimer } from '../../hooks/useFocusTimer';
 
 const DESKTOP_CONFETTI = [
   { tx: '-110px', ty: '-50px', rot: '140deg', color: '#EE5E14' },
@@ -186,27 +188,19 @@ export function DesktopGuided({ onNavigate }) {
 /* ============ K. DESKTOP FOCUS MODE ============ */
 export function DesktopFocus({ onNavigate, onConfirm }) {
   const presets = [
-    { label: '16:15 Aktif', sec: 16 * 60 + 15 },
+    { label: '15 mnt Singkat', sec: 15 * 60 },
     { label: '25 mnt Pomodoro', sec: 25 * 60 },
     { label: '45 mnt Intensif', sec: 45 * 60 },
   ];
-  const [presetIdx, setPresetIdx] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState(presets[0].sec);
-  const [running, setRunning] = useState(true);
-
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => setSecondsLeft((s) => (s > 0 ? s - 1 : 0)), 1000);
-    return () => clearInterval(t);
-  }, [running]);
-
-  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secs = String(secondsLeft % 60).padStart(2, '0');
+  const timer = useFocusTimer();
+  const { running, focus } = timer;
+  const [mins, secs] = timer.clock.split(':');
+  const task = focus ? { title: focus.topic, subject: focus.subject } : timer.task;
   const size = 264;
   const stroke = 14;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
-  const ratio = secondsLeft / presets[presetIdx].sec;
+  const ratio = timer.ratio;
 
   return (
     <div className="d-container">
@@ -214,26 +208,23 @@ export function DesktopFocus({ onNavigate, onConfirm }) {
         <div style={{ padding: '26px 30px 10px', color: '#fff', position: 'relative' }}>
           <CubeWatermark size={82} className="d-cube-float" style={{ right: 24, top: 8, opacity: 0.22 }} />
           <div className="d-hero-eyebrow">MODE FOKUS BELAJAR • POMODORO TERPADU</div>
-          <h1 className="d-hero-title">Mode Fokus — Matematika</h1>
-          <p className="d-hero-sub">Persamaan Linear Satu Variabel • Soal 1 dari 3</p>
+          <h1 className="d-hero-title">Mode Fokus — {task?.subject || 'Umum'}</h1>
+          <p className="d-hero-sub">{task?.title || 'Sesi fokus tanpa tugas terhubung'}</p>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-            {presets.map((p, i) => (
+            {presets.map((p) => (
               <button
                 key={p.label}
                 type="button"
-                onClick={() => {
-                  setPresetIdx(i);
-                  setSecondsLeft(p.sec);
-                  setRunning(true);
-                }}
+                onClick={() => timer.setPlanned(p.sec)}
+                disabled={Boolean(focus)}
                 style={{
                   padding: '7px 14px',
                   borderRadius: 999,
                   fontSize: 12,
                   fontWeight: 800,
-                  background: presetIdx === i ? '#fff' : 'rgba(255,255,255,0.2)',
-                  color: presetIdx === i ? 'var(--d-deep)' : '#fff',
+                  background: timer.total === p.sec ? '#fff' : 'rgba(255,255,255,0.2)',
+                  color: timer.total === p.sec ? 'var(--d-deep)' : '#fff',
                 }}
               >
                 {p.label}
@@ -278,33 +269,38 @@ export function DesktopFocus({ onNavigate, onConfirm }) {
                   {mins}:{secs}
                 </div>
                 <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--d-primary)', letterSpacing: '0.08em' }}>
-                  {running ? 'SEDANG FOKUS BELAJAR' : 'SESI DIJEDA'}
+                  {running ? 'SEDANG FOKUS BELAJAR' : focus ? 'SESI DIJEDA' : 'SIAP MULAI'}
                 </div>
               </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 12 }}>
-              <button type="button" className="d-btn-primary" style={{ minWidth: 140 }} onClick={() => setRunning((v) => !v)}>
+              <button type="button" className="d-btn-primary" style={{ minWidth: 140 }} onClick={timer.toggle} disabled={timer.busy}>
                 {running ? <Pause size={16} /> : <Play size={16} />}
-                {running ? 'Jeda Sesi' : 'Lanjutkan'}
+                {running ? 'Jeda Sesi' : focus ? 'Lanjutkan' : 'Mulai Sesi'}
               </button>
               <button
                 type="button"
                 className="d-btn-white"
                 style={{ minWidth: 140 }}
+                disabled={!focus || timer.busy}
                 onClick={() =>
                   onConfirm({
                     title: 'Akhiri sesi fokus?',
-                    message: 'Durasi fokusmu akan dicatat otomatis dan kamu akan masuk ke Evaluasi Konsep Belajar.',
+                    message: 'Durasi minimal 1 menit akan dicatat dan kamu akan masuk ke Evaluasi Konsep Belajar.',
                     confirmLabel: 'Akhiri Sesi',
-                    onConfirm: () => onNavigate('evaluation'),
+                    onConfirm: async () => {
+                      await timer.finish();
+                      onNavigate('evaluation');
+                    },
                   })
                 }
               >
                 Akhiri Sesi
               </button>
             </div>
+            {timer.error && <div role="alert" style={{ fontSize: 12.5, fontWeight: 800 }}>{timer.error}</div>}
           </div>
 
           {/* Right Target Panel */}
@@ -312,22 +308,22 @@ export function DesktopFocus({ onNavigate, onConfirm }) {
             <h2 className="d-section-title">Target Sesi Fokus Saat Ini</h2>
             <div className="d-card-soft">
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--d-primary)' }}>Tugas Terhubung:</div>
-              <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2 }}>Persamaan Linear Satu Variabel</div>
-              <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>Status My Tasks: Sedang Dipelajari (65%)</div>
+              <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2 }}>{task?.title || 'Belum ada tugas aktif'}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--d-muted)', marginTop: 2 }}>{timer.task ? `Status My Tasks: ${timer.task.status} (${timer.task.progress}%)` : 'Tambahkan tugas di My Tasks'}</div>
             </div>
             <div className="d-card-soft" style={{ fontSize: 12, color: 'var(--d-muted)', lineHeight: 1.6 }}>
               <strong style={{ color: 'var(--d-ink)', display: 'block', marginBottom: 4 }}>Setelah sesi selesai</strong>
-              1. Durasi fokus dicatat ke learning_sessions.<br />
+              1. Durasi fokus dicatat ke riwayat belajar.<br />
               2. Lanjut ke Evaluasi Pemahaman singkat (3 soal).<br />
               3. Ringkasan sesi memperbarui grafik Progresmu.
             </div>
             <div className="d-grid-even" style={{ gap: 10 }}>
               <div className="d-card-soft" style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--d-primary)' }}>50 mnt</div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--d-primary)' }}>{timer.todayMinutes} mnt</div>
                 <div style={{ fontSize: 11, color: 'var(--d-muted)' }}>Fokus Hari Ini</div>
               </div>
               <div className="d-card-soft" style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 18, fontWeight: 800 }}>5 Hari</div>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>{timer.streakDays} Hari</div>
                 <div style={{ fontSize: 11, color: 'var(--d-muted)' }}>Streak Fokus</div>
               </div>
             </div>
@@ -424,7 +420,7 @@ export function DesktopEvaluation({ onNavigate, onFinish }) {
           <div className="d-card-soft" style={{ textAlign: 'left', width: '100%', fontSize: 11.5, lineHeight: 1.65 }}>
             • <strong style={{ color: 'var(--d-mint)' }}>Skor &gt;= 75% → Label: Sudah Dikuasai</strong><br />
             • <strong style={{ color: 'var(--d-primary)' }}>Skor &lt; 75% → Label: Perlu Latihan Lagi</strong><br />
-            • Disimpan ke tabel tasks &amp; learning_sessions
+            • Dipakai saat tugas dari sesi fokus ini kamu selesaikan
           </div>
           <button
             type="button"
@@ -444,7 +440,11 @@ export function DesktopEvaluation({ onNavigate, onFinish }) {
 }
 
 /* ============ M. DESKTOP SESSION SUMMARY ============ */
-export function DesktopSummary({ profile, score = 90, onNavigate, onCompleteActiveTask }) {
+export function DesktopSummary({ profile, score, onNavigate, onCompleteActiveTask }) {
+  const { lastFocus, tasks } = useLentera();
+  const minutes = lastFocus ? Math.floor(lastFocus.elapsedSeconds / 60) : 0;
+  const linked = tasks.find((t) => t.id === lastFocus?.taskId && t.statusTab !== 'done');
+  const shownScore = score ?? 0;
   return (
     <div className="d-container" style={{ maxWidth: 920 }}>
       <div className="d-card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -469,9 +469,8 @@ export function DesktopSummary({ profile, score = 90, onNavigate, onCompleteActi
           </div>
           <h1 style={{ margin: '6px 0 14px', fontSize: 28, fontWeight: 800 }}>Kerja bagus, {profile.name}! Sesi Belajarmu Tuntas</h1>
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span className="d-pill mint">✓ Tugas Selesai</span>
-            <span className="d-pill peach">Sudah Dikuasai ({score}%)</span>
-            <span className="d-pill peach">Streak 6 Hari</span>
+            <span className="d-pill peach">Evaluasi {shownScore}%</span>
+            <span className="d-pill peach">Streak {profile.streakDays} Hari</span>
           </div>
         </div>
 
@@ -479,27 +478,27 @@ export function DesktopSummary({ profile, score = 90, onNavigate, onCompleteActi
           <div className="d-grid-3">
             <div className="d-card-soft" style={{ textAlign: 'center', padding: 18 }}>
               <div style={{ fontSize: 11.5, color: 'var(--d-muted)', fontWeight: 700 }}>Durasi Belajar</div>
-              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}><AnimatedNumber value={25} suffix=" Menit" /></div>
+              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}><AnimatedNumber value={minutes} suffix=" Menit" /></div>
             </div>
             <div className="d-card-soft" style={{ textAlign: 'center', padding: 18 }}>
               <div style={{ fontSize: 11.5, color: 'var(--d-muted)', fontWeight: 700 }}>Hasil Evaluasi</div>
-              <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--d-primary)', marginTop: 4 }}><AnimatedNumber value={score} suffix="%" /></div>
+              <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--d-primary)', marginTop: 4 }}><AnimatedNumber value={shownScore} suffix="%" /></div>
             </div>
             <div className="d-card-soft" style={{ textAlign: 'center', padding: 18 }}>
-              <div style={{ fontSize: 11.5, color: 'var(--d-muted)', fontWeight: 700 }}>Pencapaian Sesi</div>
-              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}><AnimatedNumber value={35} prefix="+" suffix=" Poin XP" /></div>
+              <div style={{ fontSize: 11.5, color: 'var(--d-muted)', fontWeight: 700 }}>Total XP</div>
+              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}><AnimatedNumber value={profile.xpPoints} suffix=" XP" /></div>
             </div>
           </div>
 
           <div className="d-card-soft">
             <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--d-primary)', letterSpacing: '0.06em' }}>MATERI YANG DIPELAJARI</div>
-            <div style={{ fontSize: 14, fontWeight: 800, marginTop: 3 }}>Matematika — Persamaan Linear Satu Variabel (Status berubah menjadi COMPLETED)</div>
+            <div style={{ fontSize: 14, fontWeight: 800, marginTop: 3 }}>{lastFocus ? `${lastFocus.subject} — ${lastFocus.topic}` : 'Belum ada sesi fokus pada kunjungan ini'}</div>
           </div>
 
           <div className="d-card-soft">
             <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>Rekomendasi Berikutnya dari Lentera AI:</div>
             <div style={{ fontSize: 12.5, color: 'var(--d-muted)', lineHeight: 1.55 }}>
-              Karena Persamaan Linear sudah dikuasai ({score}%), besok sore lanjutkan sesi fokus 20 menit untuk tugas Fisika — Hukum II Newton yang masih berstatus Belum Dimulai di halaman My Tasks.
+              {shownScore >= 75 ? 'Pemahamanmu sudah baik. Lanjutkan ke tugas berikutnya di My Tasks.' : 'Ulangi beberapa soal latihan bersama Lentera AI sebelum pindah topik.'}
             </div>
           </div>
 
@@ -508,8 +507,9 @@ export function DesktopSummary({ profile, score = 90, onNavigate, onCompleteActi
               type="button"
               className="d-btn-primary"
               style={{ width: '100%' }}
+              disabled={!linked}
               onClick={() => {
-                onCompleteActiveTask();
+                onCompleteActiveTask(linked.id);
                 onNavigate('tasks');
               }}
             >

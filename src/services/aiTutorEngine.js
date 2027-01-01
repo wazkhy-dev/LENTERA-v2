@@ -1,36 +1,18 @@
-const GEMINI_KEY = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+/* AI asli dipanggil lewat Edge Function `supabase/functions/ai` (token hanya di server).
+   File ini hanya berisi pembantu teks dan balasan skrip untuk mode demo saat development. */
 
-export const isGeminiConfigured = Boolean(GEMINI_KEY);
-
-const MODE_INSTRUCTIONS = {
-  Bimbing:
-    'Gunakan metode Sokratik bertahap: JANGAN langsung memberikan jawaban akhir. Pandu pelajar langkah demi langkah, validasi langkah mereka, dan akhiri dengan satu pertanyaan pemantik untuk langkah berikutnya.',
-  Konsep:
-    'Jelaskan konsep inti secara ringkas, jelas, terstruktur (definisi singkat, rumus/prinsip utama, dan 1 contoh sederhana), lalu tanyakan bagian mana yang ingin diperdalam.',
-  Latihan:
-    'Berikan 1 soal latihan yang setara dengan topik pelajar atau periksa jawaban latihan mereka secara bertahap dengan umpan balik konstruktif.',
-  Review:
-    'Rangkum poin-poin penting dari percakapan ini menjadi 2-3 poin kunci yang mudah diingat sebelum ujian.',
-};
+const SUBJECT_WORDS = [
+  ['Fisika', 'newton|gaya|massa|percepatan|kecepatan|energi|listrik|optik|fisika|gerak|gesek|gesekan'],
+  ['Biologi', 'sel|mitosis|meiosis|dna|gen|genetika|ekosistem|fotosintesis|respirasi|organ|biologi|bakteri'],
+  ['Kimia', 'atom|molekul|reaksi|asam|basa|mol|periodik|ikatan|kimia|stoikiometri'],
+  ['Bahasa Inggris', 'tense|tenses|grammar|english|bahasa inggris|essay|vocabulary'],
+  ['Informatika', 'algoritma|python|javascript|kode|program|informatika|coding'],
+];
 
 export function inferSubjectFromText(text = '') {
   const lower = text.toLowerCase();
-  if (/newton|gaya|massa|percepatan|kecepatan|energi|listrik|optik|fisika|gerak|gesek/.test(lower)) {
-    return 'Fisika';
-  }
-  if (/sel|mitosis|meiosis|dna|gen|ekosistem|fotosintesis|respirasi|organ|biologi|bakteri/.test(lower)) {
-    return 'Biologi';
-  }
-  if (/atom|molekul|reaksi|asam|basa|mol|periodik|ikatan|kimia|stoikiometri/.test(lower)) {
-    return 'Kimia';
-  }
-  if (/tense|grammar|english|bahasa inggris|essay|vocabulary/.test(lower)) {
-    return 'Bahasa Inggris';
-  }
-  if (/algoritma|python|javascript|kode|program|informatika|coding/.test(lower)) {
-    return 'Informatika';
-  }
-  return 'Matematika';
+  const hit = SUBJECT_WORDS.find(([, words]) => new RegExp(`\\b(${words})\\b`).test(lower));
+  return hit ? hit[0] : 'Matematika';
 }
 
 export function buildConversationTitle(text = '', mode = 'Bimbing') {
@@ -54,8 +36,8 @@ function parseLinearEquation(str = '') {
   return { a, b, c, rhsAfterB, x, raw: `${a === 1 ? '' : a}x ${b >= 0 ? `+ ${b}` : `- ${Math.abs(b)}`} = ${c}` };
 }
 
-/** Smart Local Socratic Responder when VITE_GEMINI_API_KEY is not configured */
-function generateLocalSocraticReply({ userText, mode = 'Bimbing', history = [], profile, hasImage }) {
+/** Balasan skrip untuk mode demo (development tanpa Supabase). */
+export function generateDemoReply({ userText, mode = 'Bimbing', history = [], profile, hasImage }) {
   const clean = userText.trim();
   const lower = clean.toLowerCase();
   const aiCount = history.filter((m) => m.role === 'ai').length;
@@ -178,95 +160,4 @@ function generateLocalSocraticReply({ userText, mode = 'Bimbing', history = [], 
     content: `Pertanyaan bagus tentang "${clean}"! Sesuai gaya belajar ${profile?.aiStyle || 'Bertahap (Sokratik)'}, menurutmu informasi atau konsep dasar apa yang paling pertama perlu kita identifikasi dari topik ini?`,
     suggestions: ['Beri petunjuk awal', 'Jelaskan ringkasan konsepnya', 'Berikan contoh soal'],
   };
-}
-
-/**
- * Generates an AI Tutor reply using Gemini 2.5 Flash if VITE_GEMINI_API_KEY is set,
- * otherwise falls back smoothly to the built-in Socratic responder.
- */
-export async function generateAiTutorReply({
-  userText,
-  imageDataUrl = null,
-  mode = 'Bimbing',
-  history = [],
-  profile = {},
-}) {
-  if (!isGeminiConfigured) {
-    await new Promise((r) => setTimeout(r, 650));
-    return generateLocalSocraticReply({
-      userText,
-      mode,
-      history,
-      profile,
-      hasImage: Boolean(imageDataUrl),
-    });
-  }
-
-  try {
-    const systemPrompt = [
-      `Kamu adalah Lentera AI Tutor, pendamping belajar Bahasa Indonesia untuk pelajar ${profile.level || 'SMA'} (${profile.kelas || 'Kelas 11'}).`,
-      `Gaya belajar pelajar: ${profile.aiStyle || 'Bertahap (Sokratik)'}.`,
-      `Mode aktif saat ini: ${mode}. ${MODE_INSTRUCTIONS[mode] || MODE_INSTRUCTIONS.Bimbing}`,
-      'Jawab dalam Bahasa Indonesia yang hangat, ringkas (maksimal 3-4 kalimat per balasan), dan mudah dipahami pelajar.',
-    ].join('\n');
-
-    const contents = history.slice(-8).map((m) => ({
-      role: m.role === 'ai' ? 'model' : 'user',
-      parts: [{ text: m.content || m.text || '' }],
-    }));
-
-    const currentParts = [];
-    if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
-      const [meta, b64] = imageDataUrl.split(',');
-      const mimeMatch = meta.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/);
-      if (mimeMatch && b64) {
-        currentParts.push({
-          inline_data: {
-            mime_type: mimeMatch[1],
-            data: b64,
-          },
-        });
-      }
-    }
-    currentParts.push({
-      text: userText.trim() || 'Tolong baca gambar soal ini dan bimbing aku langkah pertamanya.',
-    });
-    contents.push({ role: 'user', parts: currentParts });
-
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: { temperature: 0.5, maxOutputTokens: 450 },
-        }),
-      }
-    );
-
-    if (!resp.ok) {
-      throw new Error(`Gemini HTTP ${resp.status}`);
-    }
-    const json = await resp.json();
-    const replyText =
-      json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n').trim() ||
-      'Mari kita bahas langkah pertamanya bersama-sama!';
-
-    return {
-      stepLabel: `AI • ${mode}`,
-      content: replyText,
-      suggestions: ['Beri petunjuk berikutnya', 'Jelaskan lebih sederhana', 'Coba soal latihan'],
-    };
-  } catch (err) {
-    console.warn('Gemini fallback ke Socratic lokal:', err);
-    return generateLocalSocraticReply({
-      userText,
-      mode,
-      history,
-      profile,
-      hasImage: Boolean(imageDataUrl),
-    });
-  }
 }

@@ -508,7 +508,7 @@ export function ReminderScreen({ onNavigate, onBack, onAddSchedule, onToast, par
   const cats = ['Tugas', 'Latihan', 'Materi', 'Ujian'];
   const repeats = ['Sekali', 'Harian', 'Mingguan'];
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     const newItem = {
       isoDate,
@@ -523,7 +523,12 @@ export function ReminderScreen({ onNavigate, onBack, onAddSchedule, onToast, par
       color: category === 'Latihan' ? 'purple' : category === 'Materi' ? 'blue' : category === 'Ujian' ? 'amber' : 'orange',
       target: 'guided',
     };
-    onAddSchedule(newItem);
+    try {
+      await onAddSchedule(newItem);
+    } catch (err) {
+      onToast(err.message || 'Gagal menyimpan pengingat');
+      return;
+    }
     onToast(`Pengingat untuk ${formatShortDate(isoDate)} disimpan!`);
     onNavigate('calendar');
   };

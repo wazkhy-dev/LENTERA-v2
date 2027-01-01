@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   fetchBootstrapSession,
@@ -22,17 +22,36 @@ import {
   createAiConversationRecord,
   updateAiConversationRecord,
   deleteAiConversationRecord,
-  appendAiMessageRecord,
-  deductAiPointsRecord,
+  sendChatRecord,
+  analyzeTaskRecord,
+  fetchMessagesRecord,
+  fetchSessionsRecord,
+  fetchProfileRecord,
+  fetchNotificationsRecord,
+  normalizeNotification,
+  markNotificationsReadRecord,
+  saveSettingsRecord,
+  normalizeSettings,
+  focusStartRecord,
+  focusTransitionRecord,
+  updatePassword,
   computeHomeSummary,
   normalizeProfile,
 } from '../services/lenteraService';
 import {
-  generateAiTutorReply,
   inferSubjectFromText,
   buildConversationTitle,
-  isGeminiConfigured,
 } from '../services/aiTutorEngine';
+import {
+  getDeviceNotificationPermission,
+  isDeviceNotifEnabledPref,
+  registerLenteraServiceWorker,
+  syncWebPushSubscription,
+  seedSeenNotificationIds,
+  showDeviceNotification,
+  enableDeviceNotifications,
+  disableDeviceNotifications,
+} from '../services/deviceNotificationService';
 
 const LenteraContext = createContext(null);
 
@@ -47,23 +66,28 @@ export function LenteraProvider({ children }) {
   const [conversations, setConversations] = useState([]);
   const [messagesByConv, setMessagesByConv] = useState({});
   const [activeConversationId, setActiveConversationId] = useState(null);
-
-  const pushNotification = useCallback((notif) => {
-    setNotifications((prev) => [
-      {
-        id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        unread: true,
-        timeAgo: 'Baru saja • Aktivitas Belajar',
-        cta: 'Buka Sekarang',
-        target: 'tasks',
-        ...notif,
-      },
-      ...prev,
-    ]);
-  }, []);
+  const [settings, setSettings] = useState(() => normalizeSettings(null));
+  const [focus, setFocus] = useState(null);
+  const [lastFocus, setLastFocus] = useState(null);
+  const [recovering, setRecovering] = useState(false);
+  const [dataError, setDataError] = useState('');
+  const [deviceNotifPermission, setDeviceNotifPermission] = useState(() => getDeviceNotificationPermission());
+  const [deviceNotifEnabled, setDeviceNotifEnabled] = useState(
+    () => getDeviceNotificationPermission() === 'granted' && isDeviceNotifEnabledPref()
+  );
+  const loadedUserRef = useRef(null);
+  const profileTimer = useRef(null);
+  const sendingRef = useRef(false);
+  const pendingSaveRef = useRef(null);
 
   const applySessionPayload = useCallback((payload) => {
     if (!payload) {
+      loadedUserRef.current = null;
+      clearTimeout(profileTimer.current);
+      pendingSaveRef.current = null;
+      setSettings(normalizeSettings(null));
+      setFocus(null);
+      setLastFocus(null);
       setIsAuthenticated(false);
       setTasks([]);
       setSchedules([]);
@@ -74,6 +98,13 @@ export function LenteraProvider({ children }) {
       setActiveConversationId(null);
       return;
     }
+    loadedUserRef.current = payload.profile.id;
+    setDataError('');
+    const initialNotifs = payload.notifications || [];
+    seedSeenNotificationIds(initialNotifs.map((n) => n.id));
+    setNotifications(initialNotifs);
+    setSettings(payload.settings || normalizeSettings(null));
+    setFocus(payload.focus || null);
     setProfileState(payload.profile);
     setTasks(payload.tasks || []);
     setSchedules(payload.schedules || []);
@@ -87,26 +118,31 @@ export function LenteraProvider({ children }) {
 
   useEffect(() => {
     let mounted = true;
+    const fail = (err) => {
+      console.error('Gagal memuat data:', err);
+      if (mounted) setDataError(`Gagal memuat data: ${err.message || 'coba muat ulang.'}`);
+    };
     fetchBootstrapSession()
       .then((payload) => {
-        if (mounted) {
-          applySessionPayload(payload);
-          setAuthReady(true);
-        }
+        if (mounted) applySessionPayload(payload);
       })
-      .catch(() => {
-        if (mounted) setAuthReady(true);
-      });
+      .catch(fail)
+      .finally(() => mounted && setAuthReady(true));
 
     if (!isSupabaseConfigured || !supabase) return () => { mounted = false; };
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       if (event === 'SIGNED_OUT' || !session?.user) {
         applySessionPayload(null);
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        const payload = await fetchUserDataFromSupabase(session.user);
-        if (mounted) applySessionPayload(payload);
+      } else if (event === 'SIGNED_IN' && loadedUserRef.current !== session.user.id) {
+        // Ditunda: memanggil Supabase langsung di dalam callback auth bisa membuat macet.
+        setTimeout(() => {
+          fetchUserDataFromSupabase(session.user)
+            .then((payload) => mounted && applySessionPayload(payload))
+            .catch(fail);
+        }, 0);
       }
     });
 
@@ -115,6 +151,80 @@ export function LenteraProvider({ children }) {
       sub?.subscription?.unsubscribe();
     };
   }, [applySessionPayload]);
+
+  const deliverNewNotifications = useCallback((nextList) => {
+    setNotifications(nextList);
+    for (const item of nextList) {
+      if (item.unread) {
+        showDeviceNotification({
+          id: item.id,
+          title: item.title,
+          body: item.desc || item.shortDesc || '',
+          target: item.target || 'notifications',
+        });
+      }
+    }
+  }, []);
+
+  // Daftarkan Service Worker PWA & sinkronkan langganan Web Push bila sudah diizinkan
+  useEffect(() => {
+    registerLenteraServiceWorker().then((reg) => {
+      if (isAuthenticated && profile.id && getDeviceNotificationPermission() === 'granted' && isDeviceNotifEnabledPref()) {
+        syncWebPushSubscription(profile.id, reg);
+      }
+    });
+  }, [isAuthenticated, profile.id]);
+
+  // Pengingat dicek tiap menit + dengarkan INSERT Realtime Supabase agar langsung pop-up ke layar device
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const t = setInterval(() => {
+      fetchNotificationsRecord(profile.id).then(deliverNewNotifications).catch(() => {});
+    }, 60000);
+
+    let channel = null;
+    if (isSupabaseConfigured && supabase && profile.id) {
+      channel = supabase
+        .channel(`lentera-device-notifs-${profile.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'notifications',
+            filter: `user_id=eq.${profile.id}`,
+          },
+          (payload) => {
+            if (!payload?.new) return;
+            const item = normalizeNotification(payload.new);
+            setNotifications((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
+            if (item.unread) {
+              showDeviceNotification({
+                id: item.id,
+                title: item.title,
+                body: item.desc || item.shortDesc || '',
+                target: item.target || 'notifications',
+              });
+            }
+          }
+        )
+        .subscribe();
+    }
+
+    return () => {
+      clearInterval(t);
+      if (channel && supabase) supabase.removeChannel(channel);
+    };
+  }, [isAuthenticated, profile.id, deliverNewNotifications]);
+
+  // Pesan dimuat per percakapan
+  useEffect(() => {
+    if (!isAuthenticated || !activeConversationId || messagesByConv[activeConversationId]) return;
+    const id = activeConversationId;
+    fetchMessagesRecord(profile.id, id)
+      .then((list) => setMessagesByConv((prev) => (prev[id] ? prev : { ...prev, [id]: list })))
+      .catch((err) => console.error('Gagal memuat pesan:', err));
+  }, [isAuthenticated, activeConversationId, messagesByConv, profile.id]);
 
   /* ============ AUTH ============ */
   const login = useCallback(async ({ identifier, password }) => {
@@ -138,73 +248,157 @@ export function LenteraProvider({ children }) {
   const resetPassword = useCallback(async (email) => sendPasswordReset(email), []);
 
   const logout = useCallback(async () => {
+    clearTimeout(profileTimer.current);
+    await pendingSaveRef.current?.();
     await signOutAccount();
     applySessionPayload(null);
   }, [applySessionPayload]);
 
-  const updateProfile = useCallback(async (nextProfileOrPatch) => {
-    const merged = typeof nextProfileOrPatch === 'function' ? nextProfileOrPatch(profile) : { ...profile, ...nextProfileOrPatch };
-    setProfileState(normalizeProfile(merged));
-    if (isAuthenticated && profile?.id) {
-      const saved = await saveProfileUpdates(profile.id, merged);
-      setProfileState(saved);
-      return saved;
+  const updateProfile = useCallback((nextProfileOrPatch) => {
+    setProfileState((current) => {
+      const merged = typeof nextProfileOrPatch === 'function' ? nextProfileOrPatch(current) : { ...current, ...nextProfileOrPatch };
+      const next = normalizeProfile({ ...merged, last_active_date: undefined });
+      if (loadedUserRef.current) {
+        clearTimeout(profileTimer.current);
+        const userId = current.id;
+        pendingSaveRef.current = () => {
+          pendingSaveRef.current = null;
+          setDataError('');
+          return saveProfileUpdates(userId, next).catch((err) => setDataError(`Profil gagal disimpan: ${err.message}`));
+        };
+        profileTimer.current = setTimeout(() => pendingSaveRef.current?.(), 700);
+      }
+      return next;
+    });
+  }, []);
+
+  const updateSettings = useCallback(async (patch) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    try {
+      await saveSettingsRecord(profile.id, next);
+    } catch (err) {
+      setSettings(settings);
+      throw err;
     }
-    return merged;
-  }, [profile, isAuthenticated]);
+  }, [settings, profile.id]);
+
+  const changePassword = useCallback(async (password) => {
+    await updatePassword(password);
+    setRecovering(false);
+  }, []);
+
+  const refreshActivity = useCallback(async () => {
+    const [nextSessions, nextProfile, nextNotifs] = await Promise.all([
+      fetchSessionsRecord(profile.id),
+      fetchProfileRecord(profile.id),
+      fetchNotificationsRecord(profile.id),
+    ]);
+    setSessions(nextSessions);
+    setProfileState(nextProfile);
+    deliverNewNotifications(nextNotifs);
+  }, [profile.id, deliverNewNotifications]);
+
+  const refreshNotifications = useCallback(() => {
+    fetchNotificationsRecord(profile.id).then(deliverNewNotifications).catch(() => {});
+  }, [profile.id, deliverNewNotifications]);
+
+  const toggleDeviceNotifications = useCallback(
+    async (enable) => {
+      if (enable) {
+        const perm = await enableDeviceNotifications(profile.id);
+        setDeviceNotifPermission(perm);
+        setDeviceNotifEnabled(perm === 'granted');
+        return true;
+      }
+      await disableDeviceNotifications(profile.id);
+      setDeviceNotifPermission(getDeviceNotificationPermission());
+      setDeviceNotifEnabled(false);
+      return false;
+    },
+    [profile.id]
+  );
+
+  const sendTestDeviceNotification = useCallback(async () => {
+    if (getDeviceNotificationPermission() !== 'granted' || !deviceNotifEnabled) {
+      const perm = await enableDeviceNotifications(profile.id);
+      setDeviceNotifPermission(perm);
+      setDeviceNotifEnabled(perm === 'granted');
+      return true;
+    }
+    return showDeviceNotification({
+      title: 'Tes Notifikasi Lentera',
+      body: 'Berhasil! Pengingat jadwal belajar, tugas, dan Mode Fokus akan muncul seperti ini di layar perangkatmu.',
+      target: 'notifications',
+      tag: `lentera-test-${Date.now()}`,
+      force: true,
+      renotify: true,
+    });
+  }, [deviceNotifEnabled, profile.id]);
+
+  /* ============ MODE FOKUS ============ */
+  const startFocus = useCallback(async (plannedSeconds, task = null) => {
+    const next = await focusStartRecord(profile.id, plannedSeconds, task);
+    setFocus(next);
+    return next;
+  }, [profile.id]);
+
+  const changeFocus = useCallback(async (action) => {
+    if (!focus) return null;
+    const next = await focusTransitionRecord(profile.id, focus.id, action);
+    if (action === 'complete' || action === 'interrupt') {
+      if (action === 'complete') {
+        showDeviceNotification({
+          id: `focus-done-${focus.id}`,
+          title: 'Sesi Fokus Selesai!',
+          body: `${next?.topic || 'Sesi Fokus'} (${next?.subject || 'Belajar'}) telah tuntas. Istirahat sejenak atau cek ringkasanmu!`,
+          target: 'summary',
+          renotify: true,
+        });
+      }
+      setFocus(null);
+      setLastFocus(next);
+      await refreshActivity();
+    } else {
+      setFocus(next);
+    }
+    return next;
+  }, [focus, profile.id, refreshActivity]);
 
   /* ============ TASKS CRUD ============ */
   const addTask = useCallback(async (taskInput) => {
     const created = await createTaskRecord(profile.id, taskInput);
     setTasks((prev) => [created, ...prev]);
-    pushNotification({
-      title: 'Tugas baru ditambahkan',
-      shortDesc: `${created.title} (${created.subject})`,
-      desc: `${created.title} (${created.subject})`,
-      fullDesc: `Tugas "${created.title}" pada mata pelajaran ${created.subject} berhasil disimpan ke My Tasks.`,
-      cta: 'Lihat di My Tasks',
-      target: 'tasks',
-    });
+    refreshNotifications();
     return created;
-  }, [profile.id, pushNotification]);
+  }, [profile.id, refreshNotifications]);
+
+  const completeTask = useCallback(async (taskId, score = null) => {
+    const res = await completeTaskRecord(profile.id, taskId, score);
+    setTasks((prev) => prev.map((t) => (String(t.id) === String(taskId) ? res.task : t)));
+    if (res.session) setSessions((prev) => [res.session, ...prev]);
+    setProfileState(res.profile);
+    refreshNotifications();
+    return res.task;
+  }, [profile.id, refreshNotifications]);
 
   const editTask = useCallback(async (taskId, updates) => {
     const updated = await editTaskRecord(profile.id, taskId, updates);
     if (updated) {
       setTasks((prev) => prev.map((t) => (String(t.id) === String(taskId) ? updated : t)));
+      if (updated.statusTab === 'done') await completeTask(taskId);
     }
     return updated;
-  }, [profile.id]);
+  }, [profile.id, completeTask]);
 
   const updateTaskProgress = useCallback(async (taskId, progress) => {
+    if (Number(progress) >= 100) return completeTask(taskId);
     const updated = await updateTaskProgressRecord(profile.id, taskId, progress);
     if (updated) {
       setTasks((prev) => prev.map((t) => (String(t.id) === String(taskId) ? updated : t)));
     }
     return updated;
-  }, [profile.id]);
-
-  const completeTask = useCallback(async (taskId, score = 90) => {
-    const res = await completeTaskRecord(profile.id, taskId, score);
-    if (res?.task) {
-      setTasks((prev) => prev.map((t) => (String(t.id) === String(taskId) ? res.task : t)));
-      if (res.session) setSessions((prev) => [res.session, ...prev]);
-      setProfileState((p) => ({
-        ...p,
-        xpPoints: Number(p.xpPoints || 0) + 35,
-        streakDays: Math.max(1, Number(p.streakDays || 0)),
-      }));
-      pushNotification({
-        title: 'Tugas selesai!',
-        shortDesc: `${res.task.title} • +35 XP`,
-        desc: `${res.task.title} • +35 XP`,
-        fullDesc: `Selamat! Tugas "${res.task.title}" sudah tuntas dan tercatat ke riwayat belajarmu.`,
-        cta: 'Lihat Progres Belajar',
-        target: 'progress',
-      });
-    }
-    return res?.task;
-  }, [profile.id, pushNotification]);
+  }, [profile.id, completeTask]);
 
   const archiveTask = useCallback(async (taskId, restore = false) => {
     const updated = await archiveTaskRecord(profile.id, taskId, restore);
@@ -223,16 +417,9 @@ export function LenteraProvider({ children }) {
   const addSchedule = useCallback(async (scheduleInput) => {
     const created = await createScheduleRecord(profile.id, scheduleInput);
     setSchedules((prev) => [created, ...prev]);
-    pushNotification({
-      title: 'Pengingat belajar dijadwalkan',
-      shortDesc: `${created.title} • ${created.date} (${created.time})`,
-      desc: `${created.title} • ${created.date}`,
-      fullDesc: `Agenda "${created.title}" berhasil dijadwalkan pada ${created.date} pukul ${created.time}.`,
-      cta: 'Buka Kalender Belajar',
-      target: 'calendar',
-    });
+    refreshNotifications();
     return created;
-  }, [profile.id, pushNotification]);
+  }, [profile.id, refreshNotifications]);
 
   const editSchedule = useCallback(async (scheduleId, updates) => {
     const updated = await updateScheduleRecord(profile.id, scheduleId, updates);
@@ -298,83 +485,108 @@ export function LenteraProvider({ children }) {
   const sendAiMessage = useCallback(
     async ({ conversationId = null, text = '', imageUrl = null, mode = 'Bimbing', taskId = null }) => {
       const cleanText = String(text || '').trim();
-      if (!cleanText && !imageUrl) return null;
+      if ((!cleanText && !imageUrl) || sendingRef.current) return null;
+      sendingRef.current = true;
+      try {
+        let convId = conversationId;
+        let history = convId ? messagesByConv[convId] || (await fetchMessagesRecord(profile.id, convId)) : [];
 
-      let convId = conversationId;
-      let currentHistory = convId ? messagesByConv[convId] || [] : [];
-
-      if (!convId) {
-        const subject = inferSubjectFromText(cleanText);
-        const title = buildConversationTitle(cleanText || 'Foto Soal', mode);
-        const createdConv = await createAiConversationRecord(profile.id, {
-          title,
-          subject,
-          mode,
-          taskId,
-        });
-        convId = createdConv.id;
-        currentHistory = [];
-        setConversations((prev) => [createdConv, ...prev]);
-        setMessagesByConv((prev) => ({ ...prev, [convId]: [] }));
-        setActiveConversationId(convId);
-      } else if (currentHistory.length === 0 && cleanText) {
-        // Rename empty 'Percakapan Baru' using first user prompt
-        const subject = inferSubjectFromText(cleanText);
-        const title = buildConversationTitle(cleanText, mode);
-        const renamed = await updateAiConversationRecord(profile.id, convId, { title, subject, mode });
-        if (renamed) {
-          setConversations((prev) => prev.map((c) => (c.id === convId ? renamed : c)));
+        if (!convId) {
+          const created = await createAiConversationRecord(profile.id, {
+            title: buildConversationTitle(cleanText || 'Foto Soal', mode),
+            subject: inferSubjectFromText(cleanText),
+            mode,
+            taskId,
+          });
+          convId = created.id;
+          history = [];
+          setConversations((prev) => [created, ...prev]);
+          setMessagesByConv((prev) => ({ ...prev, [convId]: [] }));
+          setActiveConversationId(convId);
+        } else if (history.length === 0 && cleanText) {
+          const renamed = await updateAiConversationRecord(profile.id, convId, {
+            title: buildConversationTitle(cleanText, mode),
+            subject: inferSubjectFromText(cleanText),
+            mode,
+          });
+          if (renamed) setConversations((prev) => prev.map((c) => (c.id === convId ? renamed : c)));
         }
+
+        const optimisticKey = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const optimisticUserMsg = {
+          id: optimisticKey,
+          animKey: optimisticKey,
+          conversationId: convId,
+          role: 'user',
+          step: null,
+          text: cleanText || 'Tolong bimbing aku mengerjakan foto soal ini.',
+          imageUrl: imageUrl || null,
+          createdAt: new Date().toISOString(),
+          isFresh: true,
+        };
+        setMessagesByConv((prev) => ({
+          ...prev,
+          [convId]: [...(prev[convId] || history), optimisticUserMsg],
+        }));
+
+        try {
+          const startedAt = Date.now();
+          const res = await sendChatRecord(profile.id, {
+            conversationId: convId,
+            text: cleanText,
+            imageUrl,
+            mode,
+            requestId: crypto.randomUUID(),
+            profile,
+            history,
+          });
+          // Di mode demo lokal, beri jeda singkat agar animasi typing AI sempat tampil alami
+          if (!isSupabaseConfigured) {
+            const elapsed = Date.now() - startedAt;
+            if (elapsed < 650) {
+              await new Promise((r) => setTimeout(r, 650 - elapsed));
+            }
+          }
+          const decorated = (res.messages || []).map((msg) =>
+            msg.role === 'user'
+              ? { ...msg, animKey: optimisticKey, isFresh: true }
+              : { ...msg, animKey: msg.id, isFresh: true, isNewAiReply: true }
+          );
+          setMessagesByConv((prev) => {
+            const withoutOpt = (prev[convId] || history).filter((m) => m.id !== optimisticKey);
+            return { ...prev, [convId]: [...withoutOpt, ...decorated] };
+          });
+          setProfileState((p) => ({ ...p, aiPoints: res.aiPoints }));
+          return { conversationId: convId, suggestions: res.suggestions || [] };
+        } catch (err) {
+          setMessagesByConv((prev) => ({
+            ...prev,
+            [convId]: (prev[convId] || history).filter((m) => m.id !== optimisticKey),
+          }));
+          throw err;
+        }
+      } finally {
+        sendingRef.current = false;
       }
-
-      const userMsg = await appendAiMessageRecord(profile.id, convId, {
-        role: 'user',
-        content: cleanText || 'Tolong bimbing aku mengerjakan foto soal ini.',
-        imageUrl,
-      });
-
-      setMessagesByConv((prev) => ({
-        ...prev,
-        [convId]: [...(prev[convId] || []), userMsg],
-      }));
-
-      const aiReply = await generateAiTutorReply({
-        userText: cleanText,
-        imageDataUrl: imageUrl,
-        mode,
-        history: [...currentHistory, userMsg],
-        profile,
-      });
-
-      const aiMsg = await appendAiMessageRecord(profile.id, convId, {
-        role: 'ai',
-        stepLabel: aiReply.stepLabel,
-        content: aiReply.content,
-      });
-
-      setMessagesByConv((prev) => ({
-        ...prev,
-        [convId]: [...(prev[convId] || []), aiMsg],
-      }));
-
-      const nextPts = await deductAiPointsRecord(profile.id, 5);
-      setProfileState((p) => ({ ...p, aiPoints: nextPts }));
-
-      return {
-        conversationId: convId,
-        suggestions: aiReply.suggestions || [],
-      };
     },
     [messagesByConv, profile]
   );
 
+  const analyzeTask = useCallback(async (taskId, force = false) => {
+    const res = await analyzeTaskRecord(taskId, force);
+    if (res.aiPoints != null) setProfileState((p) => ({ ...p, aiPoints: res.aiPoints }));
+    return res.analysis;
+  }, []);
+
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
+    markNotificationsReadRecord(profile.id).catch(refreshNotifications);
+  }, [profile.id, refreshNotifications]);
 
   const markNotificationRead = useCallback((id) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
-  }, []);
+    markNotificationsReadRecord(profile.id, id).catch(refreshNotifications);
+  }, [profile.id, refreshNotifications]);
 
   const homeSummary = useMemo(
     () => computeHomeSummary(tasks, sessions, schedules),
@@ -384,7 +596,20 @@ export function LenteraProvider({ children }) {
   const value = useMemo(
     () => ({
       isSupabaseConfigured,
-      isGeminiConfigured,
+      settings,
+      updateSettings,
+      deviceNotifPermission,
+      deviceNotifEnabled,
+      toggleDeviceNotifications,
+      sendTestDeviceNotification,
+      focus,
+      lastFocus,
+      startFocus,
+      changeFocus,
+      analyzeTask,
+      recovering,
+      changePassword,
+      dataError,
       authReady,
       isAuthenticated,
       profile,
@@ -421,6 +646,20 @@ export function LenteraProvider({ children }) {
       sendAiMessage,
     }),
     [
+      settings,
+      updateSettings,
+      deviceNotifPermission,
+      deviceNotifEnabled,
+      toggleDeviceNotifications,
+      sendTestDeviceNotification,
+      focus,
+      lastFocus,
+      startFocus,
+      changeFocus,
+      analyzeTask,
+      recovering,
+      changePassword,
+      dataError,
       authReady,
       isAuthenticated,
       profile,

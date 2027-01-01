@@ -1,15 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, Lightbulb, Pause, Play, Timer, AlertCircle, ChevronLeft } from 'lucide-react';
 import { CubeWatermark, BackButton, staggerContainer, fadeUpItem } from '../components/ui';
 import { EVALUATION_QUESTIONS, GUIDED_PROBLEMS } from '../data/mockData';
+import { useLentera } from '../context/LenteraContext';
+import { useFocusTimer } from '../hooks/useFocusTimer';
+import { useTaskAnalysis } from '../hooks/useTaskAnalysis';
 
-export function AnalysisScreen({ onNavigate, onBack }) {
-  const concepts = [
-    { num: '1', title: 'Prinsip Kesetaraan Ruas', desc: 'Kedua ruas diperlakukan seimbang seperti timbangan' },
-    { num: '2', title: 'Operasi Invers Konstanta', desc: 'Kurangi konstanta yang sama pada kedua ruas' },
-    { num: '3', title: 'Pembagian Koefisien', desc: 'Bagi kedua ruas dengan angka di depan variabel x' },
-  ];
+export function AnalysisScreen({ onNavigate, onBack, params }) {
+  const { tasks } = useLentera();
+  const task = tasks.find((t) => t.id === params?.taskId) || tasks[0] || null;
+  const analysis = useTaskAnalysis(task?.id);
+  const result = analysis.result;
+  const problemText = result?.problem_text || task?.title || 'Belum ada soal. Foto atau tambahkan tugas dulu.';
+  const concepts = (result?.concepts || []).map((c, i) => ({ ...c, num: String(i + 1) }));
 
   return (
     <div className="screen">
@@ -28,12 +32,11 @@ export function AnalysisScreen({ onNavigate, onBack }) {
       <motion.div variants={staggerContainer} initial="hidden" animate="show" className="screen-body overlap-header">
         <motion.div variants={fadeUpItem} className="card">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-            <span className="tag-pill orange">Matematika</span>
-            <span className="tag-pill peach">Persamaan Linear 1 Variabel</span>
+            <span className="tag-pill orange">{result?.subject || task?.subject || 'Umum'}</span>
           </div>
           <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink)' }}>Hasil Pembacaan Soal:</div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 10 }}>
-            Tentukan nilai x beserta langkah penyelesaian:
+            {task?.title}
           </div>
           <div
             style={{
@@ -41,23 +44,23 @@ export function AnalysisScreen({ onNavigate, onBack }) {
               borderRadius: 14,
               padding: '16px 12px',
               textAlign: 'center',
-              fontSize: 22,
+              fontSize: 15,
               fontWeight: 800,
               color: 'var(--ink)',
               marginBottom: 10,
             }}
           >
-            3x + 7 = 22
+            {problemText}
           </div>
           <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--orange-600)' }}>
-            Status AI: 100% Terbaca • Siap Dibimbing Bertahap
+            {analysis.loading ? 'Lentera AI sedang membaca soal…' : analysis.error || (result ? (result.readable ? 'Siap dibimbing bertahap' : 'Foto kurang terbaca, coba foto ulang') : '')}
           </div>
         </motion.div>
 
         <motion.div variants={fadeUpItem} className="card">
           <h2 className="card-title" style={{ marginBottom: 3 }}>Konsep Dasar yang Dibutuhkan</h2>
           <p style={{ margin: '0 0 12px', fontSize: 11, color: 'var(--muted)' }}>
-            Pahami 3 bekal konsep ini sebelum mengerjakan:
+            Pahami bekal konsep ini sebelum mengerjakan:
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             {concepts.map((c) => (
@@ -88,13 +91,18 @@ export function AnalysisScreen({ onNavigate, onBack }) {
         </motion.div>
 
         <motion.div variants={fadeUpItem} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+          {analysis.error && (
+            <button type="button" className="btn-secondary" onClick={analysis.retry}>
+              Coba analisis lagi
+            </button>
+          )}
           <button type="button" className="btn-primary" onClick={() => onNavigate('guided')}>
             Mulai Belajar Bertahap
           </button>
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => onNavigate('chat', { params: { initial: 'Bantu aku memahami soal 3x + 7 = 22' } })}
+            onClick={() => onNavigate('chat', { params: { initial: `Bantu aku memahami soal ini: ${problemText}`, imageUrl: task?.imageUrl?.startsWith('data:') ? task.imageUrl : null, taskId: task?.id, forceNew: true } })}
           >
             Diskusikan di Chat AI
           </button>
@@ -336,30 +344,24 @@ export function GuidedLearningScreen({ onNavigate, onBack }) {
 }
 
 export function FocusModeScreen({ onNavigate, onBack, onConfirm }) {
-  const TOTAL = 16 * 60 + 15;
-  const [secondsLeft, setSecondsLeft] = useState(TOTAL);
-  const [running, setRunning] = useState(true);
-
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => setSecondsLeft((s) => (s > 0 ? s - 1 : 0)), 1000);
-    return () => clearInterval(t);
-  }, [running]);
-
-  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secs = String(secondsLeft % 60).padStart(2, '0');
+  const timer = useFocusTimer();
+  const { running, focus } = timer;
+  const [mins, secs] = timer.clock.split(':');
   const size = 216;
   const stroke = 12;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
-  const progress = secondsLeft / (25 * 60);
+  const progress = timer.ratio;
 
   const endSession = () =>
     onConfirm({
       title: 'Akhiri sesi fokus?',
-      message: 'Waktu fokusmu akan dicatat, lalu lanjut ke evaluasi pemahaman singkat.',
+      message: 'Durasi minimal 1 menit akan dicatat, lalu lanjut ke evaluasi pemahaman singkat.',
       confirmLabel: 'Akhiri',
-      onConfirm: () => onNavigate('evaluation', { replace: true }),
+      onConfirm: async () => {
+        await timer.finish();
+        onNavigate('evaluation', { replace: true });
+      },
     });
 
   return (
@@ -440,7 +442,7 @@ export function FocusModeScreen({ onNavigate, onBack, onConfirm }) {
               {mins}:{secs}
             </div>
             <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--orange-500)', letterSpacing: '0.08em', marginTop: 2 }}>
-              {running ? 'SEDANG FOKUS' : 'DIJEDA'}
+              {running ? 'SEDANG FOKUS' : focus ? 'DIJEDA' : 'SIAP MULAI'}
             </div>
           </div>
         </div>
@@ -455,13 +457,14 @@ export function FocusModeScreen({ onNavigate, onBack, onConfirm }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          <button type="button" className="btn-primary" onClick={() => setRunning((v) => !v)}>
+          <button type="button" className="btn-primary" onClick={timer.toggle} disabled={timer.busy}>
             {running ? <Pause size={16} /> : <Play size={16} />}
-            <span>{running ? 'Jeda' : 'Lanjutkan'}</span>
+            <span>{running ? 'Jeda' : focus ? 'Lanjutkan' : 'Mulai'}</span>
           </button>
-          <button type="button" className="btn-secondary" style={{ color: 'var(--ink)', borderColor: 'transparent' }} onClick={endSession}>
+          <button type="button" className="btn-secondary" style={{ color: 'var(--ink)', borderColor: 'transparent' }} onClick={endSession} disabled={!focus || timer.busy}>
             Akhiri sesi
           </button>
+          {timer.error && <div role="alert" style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink)', textAlign: 'center' }}>{timer.error}</div>}
         </div>
       </div>
     </div>

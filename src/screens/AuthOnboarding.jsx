@@ -8,8 +8,8 @@ export function LoginScreen({ onNavigate, onToast }) {
   const { isSupabaseConfigured, login, register, loginWithGoogle, resetPassword } = useLentera();
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
-  const [username, setUsername] = useState(isSupabaseConfigured ? '' : 'rezqa.student@gmail.com');
-  const [password, setPassword] = useState(isSupabaseConfigured ? '' : 'lentera123');
+  const [username, setUsername] = useState(!isSupabaseConfigured && import.meta.env.DEV ? 'rezqa.student@gmail.com' : '');
+  const [password, setPassword] = useState(!isSupabaseConfigured && import.meta.env.DEV ? 'lentera123' : '');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);

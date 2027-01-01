@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
 import { LenteraProvider, useLentera } from './context/LenteraContext.jsx';
 import { SplashLoader } from './components/LoadingUI.jsx';
-import DesktopApp from './desktop/DesktopApp.jsx';
-import MobileApp from './MobileApp.jsx';
+import { AppOverlays } from './components/AppOverlays.jsx';
+
+const DesktopApp = lazy(() => import('./desktop/DesktopApp.jsx'));
+const MobileApp = lazy(() => import('./MobileApp.jsx'));
 
 const MOBILE_BREAKPOINT = 768;
 
@@ -22,7 +24,10 @@ function AppStage({ activeMode, setManualMode }) {
     <>
       <SplashLoader visible={showSplash} />
 
-      {activeMode === 'mobile' ? <MobileApp /> : <DesktopApp />}
+      <AppOverlays />
+      <Suspense fallback={<SplashLoader visible />}>
+        {activeMode === 'mobile' ? <MobileApp /> : <DesktopApp />}
+      </Suspense>
 
       <div className="view-switcher" role="group" aria-label="Pilih tampilan">
         <button

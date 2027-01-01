@@ -15,19 +15,14 @@ import {
   X,
 } from 'lucide-react';
 import { CubeWatermark, SparkleIcon } from '../../components/ui';
+import { ChatBubbleRow, TypewriterText, AiTypingBubble } from '../../components/ChatAnimations';
 import { useLentera } from '../../context/LenteraContext';
 import { inferSubjectFromText } from '../../services/aiTutorEngine';
+import { readImageFile } from '../../utils/image';
+import { useTaskAnalysis } from '../../hooks/useTaskAnalysis';
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
-    reader.readAsDataURL(file);
-  });
-}
+const readFileAsDataUrl = readImageFile;
 
-/* ============ F. DESKTOP AI TUTOR HOME ============ */
 export function DesktopAiHome({ profile, onNavigate, onToast, onConfirm }) {
   const {
     isGeminiConfigured,
@@ -170,7 +165,7 @@ export function DesktopAiHome({ profile, onNavigate, onToast, onConfirm }) {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               style={{ display: 'none' }}
               onChange={handleAttachFile}
             />
@@ -332,13 +327,22 @@ export function DesktopAiChat({ params, onNavigate, onConfirm, onToast }) {
 
   const tabs = ['Bimbing', 'Konsep', 'Latihan', 'Review'];
 
+  const scrollToBottom = () => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
+  };
+
   useEffect(() => {
     if (activeConv?.mode) setTab(activeConv.mode);
   }, [activeConv?.id, activeConv?.mode]);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages.length, typing]);
+    scrollToBottom();
+  }, [messages.length, typing, activeConv?.id]);
 
   const handleSend = async (textToSend, imgToSend = null, forceConvId = activeConv?.id || null) => {
     const clean = String(textToSend || '').trim();
@@ -358,6 +362,8 @@ export function DesktopAiChat({ params, onNavigate, onConfirm, onToast }) {
         setSuggestions(res.suggestions);
       }
     } catch (err) {
+      setDraft(clean);
+      setAttachedImg(imgToSend);
       onToast?.(err.message || 'Gagal mengirim pesan ke AI Tutor');
     } finally {
       setTyping(false);
@@ -464,22 +470,17 @@ export function DesktopAiChat({ params, onNavigate, onConfirm, onToast }) {
               </div>
             )}
 
-            <AnimatePresence initial={false}>
-              {messages.map((m) => {
+            <AnimatePresence mode="popLayout">
+              {messages.map((m, idx) => {
                 const isUser = m.role === 'user';
                 const hasImg = Boolean(m.imageUrl);
+                const bubbleKey = m.animKey || m.id;
                 return (
-                  <motion.div
-                    key={m.id}
-                    initial={{ opacity: 0, y: 10, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-                    style={{
-                      display: 'flex',
-                      justifyContent: isUser ? 'flex-end' : 'flex-start',
-                      gap: 10,
-                      alignItems: 'flex-end',
-                    }}
+                  <ChatBubbleRow
+                    key={bubbleKey}
+                    isUser={isUser}
+                    isFresh={Boolean(m.isFresh)}
+                    index={idx}
                   >
                     {!isUser && (
                       <div
@@ -561,17 +562,30 @@ export function DesktopAiChat({ params, onNavigate, onConfirm, onToast }) {
                         </button>
                       )}
 
-                      {m.text && (
-                        <div
-                          style={
-                            hasImg
-                              ? { padding: '9px 4px 3px', textAlign: 'left', wordBreak: 'break-word' }
-                              : undefined
-                          }
-                        >
-                          {m.text}
-                        </div>
-                      )}
+                      {m.text &&
+                        (isUser ? (
+                          <div
+                            style={
+                              hasImg
+                                ? { padding: '9px 4px 3px', textAlign: 'left', wordBreak: 'break-word' }
+                                : undefined
+                            }
+                          >
+                            {m.text}
+                          </div>
+                        ) : (
+                          <TypewriterText
+                            messageId={m.id}
+                            text={m.text}
+                            animate={Boolean(m.isNewAiReply)}
+                            onProgress={scrollToBottom}
+                            style={
+                              hasImg
+                                ? { padding: '9px 4px 3px', textAlign: 'left', wordBreak: 'break-word' }
+                                : undefined
+                            }
+                          />
+                        ))}
                     </div>
 
                     {isUser && (
@@ -595,37 +609,12 @@ export function DesktopAiChat({ params, onNavigate, onConfirm, onToast }) {
                         {(profile.name || 'R').charAt(0).toUpperCase()}
                       </div>
                     )}
-                  </motion.div>
+                  </ChatBubbleRow>
                 );
               })}
-            </AnimatePresence>
 
-            {typing && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  background: '#fff',
-                  padding: '8px 14px',
-                  borderRadius: 999,
-                  alignSelf: 'flex-start',
-                  marginLeft: 40,
-                  boxShadow: 'var(--d-shadow)',
-                }}
-              >
-                <div className="d-typing-dots">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--d-muted)' }}>
-                  Lentera AI sedang menyusun bimbingan...
-                </span>
-              </motion.div>
-            )}
+              {typing && <AiTypingBubble key="desktop-ai-typing" mode={tab} />}
+            </AnimatePresence>
           </div>
 
           <div style={{ padding: '12px 20px 16px', borderTop: '1px solid var(--d-line)', background: '#fff' }}>
@@ -645,7 +634,7 @@ export function DesktopAiChat({ params, onNavigate, onConfirm, onToast }) {
               </div>
             )}
 
-            <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAttachFile} />
+            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAttachFile} />
 
             <form
               onSubmit={(e) => {
@@ -944,7 +933,7 @@ export function DesktopUpload({ onAddTask, onNavigate, onToast }) {
         </div>
       </div>
 
-      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleFileChange} />
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleFileChange} />
 
       <div className="d-grid-2">
         {/* Left Camera / Image Dropzone */}
@@ -1142,15 +1131,13 @@ export function DesktopUpload({ onAddTask, onNavigate, onToast }) {
 
 /* ============ I. DESKTOP AI TASK ANALYSIS ============ */
 export function DesktopAnalysis({ params, onNavigate }) {
-  const subject = params?.subject || params?.task?.subject || 'Matematika';
-  const problemText = params?.problemText || params?.task?.title || 'Belum ada soal dipilih';
-  const imageUrl = params?.imageUrl || params?.task?.imageUrl || null;
-
-  const concepts = [
-    { num: '1', title: 'Identifikasi Informasi Soal', desc: 'Tentukan variabel/besaran yang diketahui serta apa yang ditanyakan pada soal.' },
-    { num: '2', title: 'Prinsip & Operasi Bertahap', desc: 'Gunakan aturan dasar konsep secara seimbang langkah demi langkah tanpa melompati proses.' },
-    { num: '3', title: 'Verifikasi Jawaban Akhir', desc: 'Substitusikan atau periksa kembali hasil akhirmu terhadap kondisi soal semula.' },
-  ];
+  const { tasks } = useLentera();
+  const task = tasks.find((t) => t.id === params?.task?.id) || params?.task || tasks[0] || null;
+  const analysis = useTaskAnalysis(task?.id);
+  const subject = analysis.result?.subject || params?.subject || task?.subject || 'Matematika';
+  const problemText = analysis.result?.problem_text || params?.problemText || task?.title || 'Belum ada soal dipilih';
+  const imageUrl = params?.imageUrl || task?.imageUrl || null;
+  const concepts = (analysis.result?.concepts || []).map((c, i) => ({ ...c, num: String(i + 1) }));
 
   return (
     <div className="d-container">
@@ -1206,7 +1193,9 @@ export function DesktopAnalysis({ params, onNavigate }) {
           <div>
             <h2 className="d-section-title">3. Langkah &amp; Konsep yang Dibutuhkan</h2>
             <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--d-muted)' }}>
-              Pahami 3 kerangka berpikir ini sebelum mengerjakan langkah demi langkah:
+              {analysis.loading
+                ? 'Lentera AI sedang membaca soalmu…'
+                : analysis.error || (task ? 'Pahami konsep ini sebelum mengerjakan langkah demi langkah:' : 'Unggah soal terlebih dahulu.')}
             </p>
           </div>
 
@@ -1224,13 +1213,18 @@ export function DesktopAnalysis({ params, onNavigate }) {
             ))}
           </div>
 
+          {analysis.error && (
+            <button type="button" className="d-btn-secondary" style={{ width: '100%' }} onClick={analysis.retry}>
+              Coba analisis lagi
+            </button>
+          )}
           <button
             type="button"
             className="d-btn-primary"
             style={{ width: '100%', marginTop: 6 }}
             onClick={() =>
               onNavigate('chat', {
-                taskId: params?.task?.id,
+                taskId: task?.id,
                 initial: `Bimbing aku langkah demi langkah untuk soal ${subject}: ${problemText}`,
                 imageUrl,
                 forceNew: true,

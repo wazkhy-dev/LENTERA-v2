@@ -19,17 +19,12 @@ import {
   staggerContainer,
   fadeUpItem,
 } from '../components/ui';
+import { ChatBubbleRow, TypewriterText, AiTypingBubble } from '../components/ChatAnimations';
 import { useLentera } from '../context/LenteraContext';
 import { inferSubjectFromText } from '../services/aiTutorEngine';
+import { readImageFile } from '../utils/image';
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Gagal membaca gambar'));
-    reader.readAsDataURL(file);
-  });
-}
+const readFileAsDataUrl = readImageFile;
 
 export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
   const {
@@ -228,7 +223,7 @@ export function AiHomeScreen({ profile, onNavigate, onBack, onToast }) {
   );
 }
 
-export function AiChatScreen({ onNavigate, onBack, params }) {
+export function AiChatScreen({ onNavigate, onBack, params, onToast }) {
   const {
     profile,
     conversations,
@@ -255,26 +250,38 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
 
   const tabs = ['Bimbing', 'Konsep', 'Latihan', 'Review'];
 
-  useEffect(() => {
+  const scrollToBottom = () => {
     if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      scrollRef.current.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
     }
-  }, [messages.length, typing]);
+  };
 
-  const sendMessage = async (text, forceConvId = activeConv?.id || null) => {
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages.length, typing, activeConv?.id]);
+
+  const sendMessage = async (text, forceConvId = activeConv?.id || null, imageUrl = null) => {
     const clean = String(text || '').trim();
-    if (!clean) return;
+    if (!clean && !imageUrl) return;
     setDraft('');
     setTyping(true);
     try {
       const res = await sendAiMessage({
         conversationId: forceConvId,
         text: clean,
+        imageUrl,
         mode: tab,
+        taskId: params?.taskId || null,
       });
       if (res?.suggestions?.length) {
         setQuickReplies(res.suggestions);
       }
+    } catch (err) {
+      setDraft(clean);
+      onToast?.(err.message || 'Gagal mengirim pesan ke AI Tutor');
     } finally {
       setTyping(false);
     }
@@ -283,7 +290,7 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
   useEffect(() => {
     if (params?.initial && !sentInitialRef.current) {
       sentInitialRef.current = true;
-      sendMessage(params.initial, params.forceNew ? null : activeConv?.id || null);
+      sendMessage(params.initial, params.forceNew ? null : activeConv?.id || null, params.imageUrl || null);
     }
   }, [params?.initial]);
 
@@ -366,22 +373,18 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
           </div>
         )}
 
-        <AnimatePresence initial={false}>
-          {messages.map((m) => {
+        <AnimatePresence mode="popLayout">
+          {messages.map((m, idx) => {
             const isUser = m.role === 'user';
             const hasImg = Boolean(m.imageUrl);
+            const bubbleKey = m.animKey || m.id;
             return (
-              <motion.div
-                key={m.id}
-                initial={{ opacity: 0, y: 12, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  justifyContent: isUser ? 'flex-end' : 'flex-start',
-                  gap: 8,
-                }}
+              <ChatBubbleRow
+                key={bubbleKey}
+                isUser={isUser}
+                isFresh={Boolean(m.isFresh)}
+                index={idx}
+                gap={8}
               >
                 {!isUser && (
                   <div
@@ -442,11 +445,20 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
                       />
                     </div>
                   )}
-                  {m.text && (
-                    <div style={hasImg ? { padding: '7px 3px 2px', wordBreak: 'break-word' } : undefined}>
-                      {m.text}
-                    </div>
-                  )}
+                  {m.text &&
+                    (isUser ? (
+                      <div style={hasImg ? { padding: '7px 3px 2px', wordBreak: 'break-word' } : undefined}>
+                        {m.text}
+                      </div>
+                    ) : (
+                      <TypewriterText
+                        messageId={m.id}
+                        text={m.text}
+                        animate={Boolean(m.isNewAiReply)}
+                        onProgress={scrollToBottom}
+                        style={hasImg ? { padding: '7px 3px 2px', wordBreak: 'break-word' } : undefined}
+                      />
+                    ))}
                 </div>
                 {isUser && (
                   <div
@@ -468,37 +480,12 @@ export function AiChatScreen({ onNavigate, onBack, params }) {
                     {(profile.name || 'R').charAt(0).toUpperCase()}
                   </div>
                 )}
-              </motion.div>
+              </ChatBubbleRow>
             );
           })}
-        </AnimatePresence>
 
-        {typing && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              background: '#fff',
-              padding: '8px 12px',
-              borderRadius: 99,
-              alignSelf: 'flex-start',
-              marginLeft: 36,
-              boxShadow: 'var(--shadow-card)',
-            }}
-          >
-            <div className="typing-dots">
-              <span />
-              <span />
-              <span />
-            </div>
-            <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--muted)' }}>
-              AI sedang menyusun bimbingan...
-            </span>
-          </motion.div>
-        )}
+          {typing && <AiTypingBubble key="mobile-ai-typing" mode={tab} compact />}
+        </AnimatePresence>
       </div>
 
       {/* Quick Reply Chips + Input above bottom nav */}
@@ -595,36 +582,27 @@ export function UploadTaskScreen({ onAddTask, onNavigate, onBack, onToast }) {
     }
     setFlash(true);
     const cleanTitle = title.trim() || 'Foto Soal Tugas';
-    const detectedSubject = inferSubjectFromText(cleanTitle);
-    if (onAddTask) {
-      try {
-        await onAddTask({
-          title: cleanTitle,
-          subject: detectedSubject,
-          desc: 'Diunggah dari Foto Tugas Mobile.',
-          progress: 10,
-          imageUrl,
-          target: 'chat',
-        });
-      } catch {
-        // ignore offline errors
-      }
-    }
-    setTimeout(() => {
-      setFlash(false);
-      onToast('Tugas disimpan & dibuka di Tanya AI!');
-      onNavigate('chat', {
-        params: {
-          initial: `Bimbing aku mengerjakan soal ini: ${cleanTitle}`,
-          forceNew: true,
-        },
+    try {
+      const created = await onAddTask({
+        title: cleanTitle,
+        subject: inferSubjectFromText(cleanTitle),
+        desc: 'Diunggah dari Foto Tugas Mobile.',
+        progress: 10,
+        imageUrl,
+        target: 'chat',
       });
-    }, 340);
+      onToast('Tugas disimpan!');
+      onNavigate('analysis', { params: { taskId: created.id } });
+    } catch (err) {
+      onToast(err.message || 'Gagal menyimpan tugas');
+    } finally {
+      setFlash(false);
+    }
   };
 
   return (
     <div className="screen" style={{ background: '#17120E', overflow: 'hidden' }}>
-      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleFile} />
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleFile} />
 
       <AnimatePresence>
         {flash && (

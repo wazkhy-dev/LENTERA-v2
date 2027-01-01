@@ -1,0 +1,26 @@
+{
+  "name": "LENTERA — AI Learning Companion",
+  "short_name": "LENTERA",
+  "description": "Aplikasi pendamping belajar terarah bareng AI untuk pelajar & mahasiswa.",
+  "lang": "id-ID",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FFF4ED",
+  "theme_color": "#EE5E14",
+  "icons": [
+    {
+      "src": "/lentera-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/lentera-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

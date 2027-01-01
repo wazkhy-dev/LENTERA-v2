@@ -88,7 +88,7 @@ export default function DesktopApp() {
   const [pageLoading, setPageLoading] = useState(false);
   const toastTimer = useRef(null);
   const skelTimer = useRef(null);
-  const [lastScore, setLastScore] = useState(90);
+  const [lastScore, setLastScore] = useState(null);
 
   const triggerSkeleton = useCallback((targetPage) => {
     clearTimeout(skelTimer.current);
@@ -128,6 +128,21 @@ export default function DesktopApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [triggerSkeleton]);
 
+  React.useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlTarget = urlParams.get('target');
+    if (urlTarget) {
+      navigate(urlTarget);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    const onNotifNavigate = (e) => {
+      if (e.detail?.target) navigate(e.detail.target);
+    };
+    window.addEventListener('lentera:navigate', onNotifNavigate);
+    return () => window.removeEventListener('lentera:navigate', onNotifNavigate);
+  }, [isAuthenticated, navigate]);
+
   const unreadCount = notifications.filter((n) => n.unread).length;
 
   const navItems = [
@@ -162,9 +177,9 @@ export default function DesktopApp() {
     }
   };
 
-  const handleCompleteTask = async (id) => {
+  const handleCompleteTask = async (id, score = null) => {
     try {
-      await completeTask(id, lastScore);
+      await completeTask(id, score);
       showToast('Tugas ditandai selesai! (+35 XP)');
     } catch (err) {
       showToast(err.message || 'Gagal menyelesaikan tugas');
@@ -188,7 +203,7 @@ export default function DesktopApp() {
             onUpdateProgress={updateTaskProgress}
             onArchiveTask={handleArchiveTask}
             onDeleteTask={handleDeleteTask}
-            onCompleteTask={handleCompleteTask}
+            onCompleteTask={(id) => handleCompleteTask(id)}
             onNavigate={navigate}
             onConfirm={setDialog}
             onToast={showToast}
@@ -239,10 +254,7 @@ export default function DesktopApp() {
             profile={profile}
             score={lastScore}
             onNavigate={navigate}
-            onCompleteActiveTask={() => {
-              const target = tasks.find((t) => t.statusTab === 'in_progress' || t.statusTab === 'pending');
-              if (target) handleCompleteTask(target.id);
-            }}
+            onCompleteActiveTask={(id) => handleCompleteTask(id, lastScore)}
           />
         );
       case 'progress':
